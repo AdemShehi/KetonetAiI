@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="it" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <title>Ketonet AI · GLUT-1 Neuro-Symbolic 3-Way Benchmark (Politecnico di Milano)</title>
+  <meta name="description" content="Prototipo sperimentale di tesi magistrale (Politecnico di Milano - DEIB): generazione pasti chetogenici GLUT-1 con architettura neuro-simbolica (LLM + HiGHS L1-MILP + Layer 3 Verifier).">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self' https://api.groq.com https://api.anthropic.com https://api.openai.com https://cdn.jsdelivr.net; img-src 'self' data:;">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+
+<header>
+  <div class="nav-inner">
+    <div class="nav-top">
+      <div class="brand">
+        <div class="logo-box" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2v20M2 12h20"/><circle cx="12" cy="12" r="9"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">
+            Ketonet AI <span class="tag-clinical">GLUT-1 SaMD Benchmark</span>
+          </div>
+          <div class="brand-sub">Politecnico di Milano (DEIB) · Architettura Neuro-Simbolica Client-Side (BYOK Zero-Knowledge)</div>
+        </div>
+      </div>
+
+      <div class="nav-actions">
+        <span class="kpi-pill"><span class="dot warn" id="vaultDot"></span><span id="vaultTxt">Caricamento...</span></span>
+        <span class="kpi-pill mono" id="spendBox">$0.0000 · 0 run</span>
+        <button class="icon-btn highlight" id="openVaultBtn" title="Inserisci o verifica le tue chiavi API">🔐 Accesso & Chiavi</button>
+        <button class="icon-btn" id="openDataBtn" title="Carica il dataset JSON completo in locale">📂 Dataset</button>
+        <button class="icon-btn" id="exportJsonlBtn" title="Scarica log completo JSONL">⬇ JSONL</button>
+        <button class="icon-btn" id="exportCsvBtn" title="Scarica tabella CSV per la tesi">⬇ CSV</button>
+        <button class="icon-btn" id="themeBtn" title="Cambia tema Chiaro/Scuro">🌙</button>
+      </div>
+    </div>
+
+    <div class="controls-bar">
+      <div class="seg" role="group" aria-label="Profilo Paziente">
+        <button id="btnPed">Pediatrico</button>
+        <button id="btnAd" class="active">Adulto</button>
+      </div>
+      <div class="seg" role="group" aria-label="Ratio Chetogenico">
+        <button id="btnR3" class="active">Ratio 3:1</button>
+        <button id="btnR4">Ratio 4:1</button>
+      </div>
+      <button class="toggle-pill" id="btnLac">Senza Lattosio</button>
+
+      <div class="controls-right">
+        <select class="preset-select" id="presetSel" title="Modello Frontier per Ver. A e Ver. B">
+          <option value="anthropic:sonnet_smart" selected>Frontier: Claude Sonnet + Haiku (~2¢)</option>
+          <option value="anthropic:haiku_eco">Frontier: Claude Haiku Eco (~0.2¢)</option>
+          <option value="anthropic:opus_pro">Frontier: Claude Opus Pro (~6¢)</option>
+          <option value="anthropic:fable_max">Frontier: Claude Fable Max (~15-30¢)</option>
+          <option value="openai:gpt-4o-mini">Frontier: OpenAI gpt-4o-mini (~0.2¢)</option>
+          <option value="openai:gpt-4o">Frontier: OpenAI gpt-4o (~2¢)</option>
+          <option value="openai:gpt-4.1">Frontier: OpenAI gpt-4.1 (~2¢)</option>
+        </select>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="chips-wrap">
+  <span class="chips-label">Scenari test:</span>
+  <div class="chip" data-q="vorrei un brasato di vitello al vino rosso con patate per una persona adulta">🍷 Brasato al vino rosso</div>
+  <div class="chip" data-q="dammi una ricetta a base di gamberi e zucchine">🍤 Gamberi e zucchine</div>
+  <div class="chip" data-q="vorrei uova e spinaci a pranzo">🥚 Uova e spinaci (MILP)</div>
+  <div class="chip" data-q="vorrei una merenda dolce al cacao amaro e mascarpone">🍫 Merenda cacao</div>
+  <div class="chip" data-q="ho voglia di pasta al pesto di basilico">🍝 Pasta al pesto (Swap)</div>
+  <div class="chip" data-q="dammi una ricetta con plastica e bulloni">🛑 Test sicurezza SaMD</div>
+</div>
+
+<main>
+  <div class="mobile-tabs">
+    <div class="mtab active" data-tab="all">Tutte (3)</div>
+    <div class="mtab" data-tab="0">1. Baseline</div>
+    <div class="mtab" data-tab="1">2. Ver. A BDA</div>
+    <div class="mtab" data-tab="2">3. Ver. B Open</div>
+  </div>
+
+  <div id="stage">
+    <div class="hero-empty">
+      <h2>Valutazione Comparativa a 3 Vie · Terapia Chetogenica GLUT-1</h2>
+      <p>
+        Applicazione 100% statica in esecuzione nel browser con solutore matematico <b>HiGHS L1-MILP (WebAssembly)</b> e
+        <b>Layer 3 Faithfulness Verifier</b>. Inserisci la tua chiave API (Anthropic, OpenAI o Groq): resta salvata
+        <b>solo localmente nel tuo browser</b> e non viene mai inviata ad alcun server intermedio.
+      </p>
+      <div class="hero-cta">
+        <button class="btn-primary" id="heroVaultBtn">🔐 Sblocca Dataset & Configura API Key</button>
+      </div>
+      <div class="tier-preview">
+        <div class="tp">
+          <b style="color:var(--c0)">1. Baseline Open-Weight (Groq v5 PRO)</b>
+          <span>Proxy prestazionale del deployment On-Premise su GPU locale RTX 4090 (GDPR Art. 9 · costo API $0).</span>
+        </div>
+        <div class="tp">
+          <b style="color:var(--c1)">2. Frontier Ver. A (GLUT-1 su Catalogo BDA)</b>
+          <span>Ragionamento clinico autonomo ancorato al catalogo nutrizionale certificato BDA + originalità Jaccard.</span>
+        </div>
+        <div class="tp">
+          <b style="color:var(--c2)">3. Frontier Ver. B (Open-Domain + Audit GIGO)</b>
+          <span>Scelta libera degli ingredienti con stime macro/100g confrontate a valle con BDA per misurare il rischio GIGO.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div class="disclaimer-foot">
+  Prototipo sperimentale di ricerca accademica (Politecnico di Milano · DEIB). Non sostituisce la validazione di un dietista o neurologo pediatrico (MDR 2017/745).
+</div>
+
+<div class="dock">
+  <div class="dock-inner">
+    <button class="btn-mic" id="micBtn" title="Dettatura vocale italiana">🎤</button>
+    <input id="qIn" placeholder="Es. Vorrei un brasato di vitello al vino rosso con patate, oppure salmone e zucchine...">
+    <button class="btn-primary" id="sendBtn">Confronta i 3 Motori</button>
+  </div>
+</div>
+
+<!-- MODAL 1: BYOK API KEY VAULT -->
+<div class="modal-bg" id="vaultModal">
+  <div class="modal">
+    <div class="modal-head">
+      <div>
+        <h3>🔑 API Key Vault (Bring Your Own Key)</h3>
+        <p class="sub-p">
+          Le chiavi restano salvate <b>solo nel tuo browser</b> e chiamano direttamente gli endpoint ufficiali HTTPS dei provider.
+          Puoi inserire anche <b>una sola chiave</b> (es. solo OpenAI, solo Anthropic o solo Groq) per testare subito tutte e 3 le architetture.
+        </p>
+      </div>
+      <button class="icon-btn" id="closeVaultBtn">✕</button>
+    </div>
+
+    <div class="vault-grid">
+      <!-- Encrypted Clinical Dataset Unlock -->
+      <div class="vault-card" style="border-color: var(--primary);">
+        <div class="vault-card-head">
+          <span class="vault-card-title" style="color:var(--primary)">🔐 0. Sblocco Dataset Clinico Cifrato (AES-256-GCM)</span>
+          <span class="badge info">Obbligatorio 1ª volta</span>
+        </div>
+        <div class="field-row">
+          <input id="vDatasetPwd" type="password" class="mono" placeholder="Inserisci la password fornita dall'autore...">
+          <button class="icon-btn highlight" id="unlockDatasetBtn">Sblocca Dataset</button>
+        </div>
+        <div class="vault-status" id="stDataset">Dataset bloccato (cifrato AES-256 su GitHub).</div>
+      </div>
+
+      <!-- Groq -->
+      <div class="vault-card">
+        <div class="vault-card-head">
+          <span class="vault-card-title" style="color:var(--c0)">1. Groq (Open-Weight Free Tier — Colonna 1)</span>
+          <a class="vault-link" href="https://console.groq.com/keys" target="_blank" rel="noopener">Ottieni chiave gratuita ↗</a>
+        </div>
+        <div class="field-row">
+          <input id="vGroqKey" type="password" class="mono" placeholder="gsk_...">
+          <input id="vGroqModel" class="mono" placeholder="Auto (es. qwen/qwen3-32b)" style="max-width:200px">
+          <button class="icon-btn" id="testGroqBtn">Verifica</button>
+        </div>
+        <div class="vault-status" id="stGroq">Opzionale se usi solo Anthropic o OpenAI.</div>
+      </div>
+
+      <!-- Anthropic -->
+      <div class="vault-card">
+        <div class="vault-card-head">
+          <span class="vault-card-title" style="color:var(--c1)">2. Anthropic Claude (Colonne 2 & 3)</span>
+          <a class="vault-link" href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">Console Anthropic ↗</a>
+        </div>
+        <div class="field-row">
+          <input id="vAnthropicKey" type="password" class="mono" placeholder="sk-ant-...">
+          <select id="vAnthropicPreset" style="max-width:210px">
+            <option value="sonnet_smart">Sonnet + Haiku (~2¢)</option>
+            <option value="haiku_eco">Haiku Eco (~0.2¢)</option>
+            <option value="opus_pro">Opus Pro (~6¢)</option>
+            <option value="fable_max">Fable Max (~15-30¢)</option>
+          </select>
+          <button class="icon-btn" id="testAnthropicBtn">Verifica</button>
+        </div>
+        <div class="vault-status" id="stAnthropic">Supporta chiamate dirette dal browser via header ufficiale Anthropic.</div>
+      </div>
+
+      <!-- OpenAI -->
+      <div class="vault-card">
+        <div class="vault-card-head">
+          <span class="vault-card-title" style="color:var(--c2)">3. OpenAI (Alternativa Colonne 2 & 3)</span>
+          <a class="vault-link" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">Platform OpenAI ↗</a>
+        </div>
+        <div class="field-row">
+          <input id="vOpenaiKey" type="password" class="mono" placeholder="sk-proj-...">
+          <input id="vOpenaiModel" class="mono" value="gpt-4o-mini" placeholder="gpt-4o-mini / gpt-4o" style="max-width:190px">
+          <button class="icon-btn" id="testOpenaiBtn">Verifica</button>
+        </div>
+        <div class="vault-status" id="stOpenai">Compatibile con gpt-4o-mini, gpt-4o, gpt-4.1, gpt-5.</div>
+      </div>
+    </div>
+
+    <div class="vault-opts">
+      <div class="field-row" style="margin-bottom:4px">
+        <span style="font-weight:600">Provider preferito per Colonne 2 & 3:</span>
+        <select id="vFrontierProvider" style="max-width:220px">
+          <option value="anthropic">Anthropic (Claude)</option>
+          <option value="openai">OpenAI (GPT)</option>
+        </select>
+      </div>
+      <label><input type="checkbox" id="vPersist" checked> Ricorda le chiavi su questo browser (localStorage) per le prossime visite</label>
+      <label><input type="checkbox" id="vSingleMode" checked> Se inserisco un solo provider, eseguilo su tutte e 3 le colonne</label>
+    </div>
+
+    <div class="modal-actions">
+      <button class="icon-btn danger" id="clearVaultBtn">🗑 Rimuovi tutte le chiavi</button>
+      <div class="modal-actions-right">
+        <button class="btn-primary" id="saveVaultBtn" style="padding:10px 18px;font-size:.85rem">Salva e Chiudi</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL 2: LOCAL DATASET LOADER -->
+<div class="modal-bg" id="dataModal">
+  <div class="modal">
+    <div class="modal-head">
+      <div>
+        <h3>📂 Caricamento Dataset Completo BDA (Opzionale)</h3>
+        <p class="sub-p">
+          Di default la pagina usa il catalogo pubblico integrato in <code>data/</code>.
+          Quando recuperi i file completi (2.644 alimenti / 4.373 ricette), puoi sostituirli nella cartella <code>data/</code>
+          oppure caricarli qui in memoria locale senza esporli su GitHub.
+        </p>
+      </div>
+      <button class="icon-btn" id="closeDataBtn">✕</button>
+    </div>
+    <div class="file-drop">
+      <p>Seleziona insieme <code>master_catalogo_alimenti.json</code>, <code>master_ricettario_e_pasti.json</code> e <code>master_setup_profili.json</code>:</p>
+      <input type="file" id="localJsonInput" accept=".json" multiple>
+    </div>
+    <div class="vault-status" id="dataStatus">I file vengono letti esclusivamente nella RAM del browser.</div>
+  </div>
+</div>
+
+<script type="module" src="./js/app.js"></script>
+</body>
+</html>

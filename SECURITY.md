@@ -1,0 +1,6 @@
+# Security & Privacy Policy (BYOK Zero-Knowledge + AES-256-GCM Dataset Vault)
+
+- **Encrypted Clinical Dataset at Rest:** The clinical food catalog and recipe dataset are never stored in plaintext in this repository. They are compressed and encrypted offline into `data/ketonet_vault.enc` using **AES-256-GCM** with **PBKDF2-HMAC-SHA256 (250,000 iterations)** and decrypted solely in browser RAM via the native Web Crypto API (`crypto.subtle`) after entering the access passphrase.
+- **No Server-Side Key Storage:** API keys entered in the UI are never sent to GitHub or any intermediary backend. They are stored solely in the tester's local browser storage (`localStorage` if opted-in, otherwise `sessionStorage`) and sent directly over HTTPS to the official provider endpoint (`api.anthropic.com`, `api.openai.com`, or `api.groq.com`).
+- **Content Security Policy (CSP):** `index.html` enforces a strict `connect-src` allowlist restricting outbound browser requests exclusively to the official LLM APIs and `cdn.jsdelivr.net` (for the HiGHS WASM binary).
+- **Clinical Disclaimer:** Academic research prototype developed at Politecnico di Milano (DEIB); not a certified medical device under EU MDR 2017/745.
