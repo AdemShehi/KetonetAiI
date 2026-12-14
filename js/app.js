@@ -1,12 +1,14 @@
 /**
- * Ketonet AI v2 — Frontend Controller (Vendor-Agnostic 3-Slot BYOK + History Drawer)
+ * Ketonet AI v3 — Minimalist Clinical Benchmark Controller
+ * Supports selective 1/2/3 engine ON/OFF switches, vendor-agnostic 3-slot keys,
+ * AES-256-GCM vault unlock, adaptive column grid, and local history/export.
  */
 
 import { ClinicalKnowledgeBase } from "./kb.js";
 import { ThreeWayHub } from "./engines.js";
 import {
   loadVault, saveVault, clearVault, hasAnyKey,
-  getActiveProviders, detectProviderFromKey, providerDisplayName, resolveSlotForColumn
+  detectProviderFromKey, providerDisplayName, resolveSlotForColumn
 } from "./vault.js";
 import { listProviderModels } from "./llm.js";
 
@@ -20,9 +22,11 @@ let logs = loadLogs();
 let adulto = true;
 let ratio = 3.0;
 let senzaLattosio = false;
-let currentTab = "all";
 let lastReqId = "";
 let lastQuery = "";
+
+const SUN_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>`;
+const MOON_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
 
 function loadLogs() {
   try { return JSON.parse(localStorage.getItem(LOG_STORAGE_KEY) || "[]"); }
@@ -38,59 +42,78 @@ function pctBar(val, max) {
   return (!max || max <= 0) ? 0 : Math.max(0, Math.min(100, Math.round((val / max) * 100)));
 }
 
-function updateTopBadges() {
+function updateUIState() {
   const dot = document.getElementById("vaultDot");
   const txt = document.getElementById("vaultTxt");
-  const active = getActiveProviders(vault);
+  const btn = document.getElementById("openVaultBtn");
   const unlocked = kb.foods.length > 0;
+  const keyed = hasAnyKey(vault);
 
-  if (unlocked && active.length) {
+  if (unlocked && keyed) {
     dot.className = "dot";
-    txt.textContent = `Pronto · ${kb.foods.length} BDA`;
-    document.getElementById("openVaultBtn").classList.remove("highlight");
+    txt.textContent = `Chiavi · ${kb.foods.length} BDA`;
+    btn.classList.remove("needs-action");
   } else if (!unlocked) {
-    dot.className = "dot offline";
-    txt.textContent = "Dataset bloccato (AES-256)";
-    document.getElementById("openVaultBtn").classList.add("highlight");
+    dot.className = "dot off";
+    txt.textContent = "Dataset bloccato";
+    btn.classList.add("needs-action");
   } else {
     dot.className = "dot warn";
-    txt.textContent = `Inserisci API Key · ${kb.foods.length} BDA`;
-    document.getElementById("openVaultBtn").classList.add("highlight");
+    txt.textContent = "Inserisci chiave API";
+    btn.classList.add("needs-action");
   }
 
   const runs = logs.filter(l => l.type === "compare");
   const spend = runs.reduce((s, r) => s + (r.total_cost_usd || 0), 0);
   document.getElementById("spendBox").textContent = `$${spend.toFixed(4)} · ${runs.length} run`;
 
-  // Update active slot summary chips in header
+  // Update 3 Engine ON/OFF switches & send button label
+  let activeCount = 0;
   for (let i = 0; i < 3; i++) {
-    const chip = document.getElementById(`slotChip${i}`);
+    const on = Boolean(vault.enabledEngines[i]);
+    if (on) activeCount++;
+    const tog = document.getElementById(`engTog${i}`);
+    tog.classList.toggle("on", on);
+    tog.setAttribute("aria-pressed", String(on));
+
     const eff = resolveSlotForColumn(vault, i);
-    const colLbl = ["Col 1", "Col 2", "Col 3"][i];
+    const sub = document.getElementById(`engSub${i}`);
     if (eff && eff.key) {
       const pName = providerDisplayName(eff.provider || detectProviderFromKey(eff.key));
-      const mShort = eff.model ? eff.model.split("/").pop().slice(0, 18) : "Auto";
-      chip.innerHTML = `<span class="sdot"></span>${colLbl}: <b>${esc(pName)}</b> (${esc(mShort)})`;
+      sub.textContent = on ? pName : "OFF";
     } else {
-      chip.innerHTML = `<span class="sdot"></span>${colLbl}: —`;
+      sub.textContent = on ? "" : "OFF";
     }
   }
+
+  const sendBtn = document.getElementById("sendBtn");
+  if (!sendBtn.disabled) {
+    sendBtn.textContent = activeCount === 1 ? "Genera ricetta" : `Confronta ${activeCount} motori`;
+  }
+}
+
+function toggleEngine(idx) {
+  const next = [...vault.enabledEngines];
+  const activeNow = next.filter(Boolean).length;
+  if (next[idx] && activeNow <= 1) return; // keep at least 1 engine enabled
+  next[idx] = !next[idx];
+  vault = saveVault({ ...vault, enabledEngines: next });
+  updateUIState();
 }
 
 // Theme
 function initTheme() {
   const saved = localStorage.getItem("ketonet_theme");
-  if (saved === "dark") {
-    document.documentElement.setAttribute("data-theme", "dark");
-    document.getElementById("themeBtn").textContent = "☀️";
-  }
+  const isDark = saved === "dark";
+  document.documentElement.setAttribute("data-theme", isDark ? "dark" : "light");
+  document.getElementById("themeBtn").innerHTML = isDark ? SUN_SVG : MOON_SVG;
 }
 function toggleTheme() {
   const html = document.documentElement;
   const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
   html.setAttribute("data-theme", next);
   localStorage.setItem("ketonet_theme", next);
-  document.getElementById("themeBtn").textContent = next === "dark" ? "☀️" : "🌙";
+  document.getElementById("themeBtn").innerHTML = next === "dark" ? SUN_SVG : MOON_SVG;
 }
 
 // Uniform 3-Slot Vault Modal
@@ -98,12 +121,12 @@ function updateSlotBadge(idx) {
   const keyVal = document.getElementById(`slotKey${idx}`).value.trim();
   const badge = document.getElementById(`slotProv${idx}`);
   if (!keyVal) {
-    badge.className = "badge";
-    badge.textContent = idx === 0 ? "Nessuna chiave" : `Eredita da #${idx}`;
+    badge.className = "pill";
+    badge.textContent = idx === 0 ? "Vuoto" : `Eredita #${idx}`;
   } else {
     const prov = detectProviderFromKey(keyVal);
-    badge.className = "badge info";
-    badge.textContent = `Rilevato: ${providerDisplayName(prov)}`;
+    badge.className = "pill ok";
+    badge.textContent = providerDisplayName(prov);
   }
 }
 
@@ -128,13 +151,18 @@ function populateModelSelect(idx, models, selected = "") {
 
 function openVaultModal() {
   document.getElementById("vDatasetPwd").value = vault.datasetPassword || "";
+  const dsBadge = document.getElementById("dsBadge");
   const stDs = document.getElementById("stDataset");
   if (kb.foods.length > 0) {
-    stDs.className = "vault-status ok";
-    stDs.textContent = `✓ Sbloccato in RAM: ${kb.foods.length} alimenti BDA · ${kb.recipes.length} ricette.`;
+    dsBadge.className = "pill ok";
+    dsBadge.textContent = "Attivo";
+    stDs.className = "field-msg ok";
+    stDs.textContent = `Decifrato in RAM: ${kb.foods.length} alimenti BDA · ${kb.recipes.length} ricette.`;
   } else {
-    stDs.className = "vault-status";
-    stDs.textContent = "Dataset cifrato AES-256-GCM: inserisci la password per decifrarlo in RAM.";
+    dsBadge.className = "pill err";
+    dsBadge.textContent = "Bloccato";
+    stDs.className = "field-msg";
+    stDs.textContent = "Inserisci la password per decifrare il catalogo BDA in RAM.";
   }
 
   for (let i = 0; i < 3; i++) {
@@ -143,8 +171,8 @@ function openVaultModal() {
     populateModelSelect(i, s.model ? [s.model] : [], s.model || "");
     updateSlotBadge(i);
     const st = document.getElementById(`slotSt${i}`);
-    st.className = "vault-status";
-    st.textContent = s.key ? "Chiave salvata nel browser." : (i === 0 ? "Incolla una chiave qualsiasi (OpenAI, Anthropic, Groq, Gemini, OpenRouter)." : "Opzionale: lascia vuoto per riusare la chiave precedente.");
+    st.className = "field-msg";
+    st.textContent = s.key ? "Chiave salvata localmente." : "";
   }
 
   document.getElementById("vPersist").checked = Boolean(vault.persist);
@@ -158,22 +186,27 @@ function closeVaultModal() {
 async function unlockDatasetFromUi(silent = false) {
   const pwd = document.getElementById("vDatasetPwd").value.trim();
   const st = document.getElementById("stDataset");
+  const dsBadge = document.getElementById("dsBadge");
   if (!pwd) {
-    if (!silent) { st.className = "vault-status err"; st.textContent = "Inserisci la password del dataset."; }
+    if (!silent) { st.className = "field-msg err"; st.textContent = "Inserisci la password del dataset."; }
     return false;
   }
-  st.className = "vault-status";
+  st.className = "field-msg";
   st.textContent = "Decifratura AES-256-GCM in corso...";
   try {
     const res = await kb.loadEncryptedVault(pwd);
-    st.className = "vault-status ok";
-    st.textContent = `✓ Sbloccato in RAM: ${res.foods} alimenti BDA · ${res.recipes} ricette.`;
+    dsBadge.className = "pill ok";
+    dsBadge.textContent = "Attivo";
+    st.className = "field-msg ok";
+    st.textContent = `Decifrato in RAM: ${res.foods} alimenti BDA · ${res.recipes} ricette.`;
     vault = saveVault({ ...vault, datasetPassword: pwd });
-    updateTopBadges();
+    updateUIState();
     return true;
   } catch (e) {
-    st.className = "vault-status err";
-    st.textContent = `✕ ${e.message || e}`;
+    dsBadge.className = "pill err";
+    dsBadge.textContent = "Errore";
+    st.className = "field-msg err";
+    st.textContent = `${e.message || e}`;
     return false;
   }
 }
@@ -182,23 +215,23 @@ async function verifySlot(idx) {
   const key = document.getElementById(`slotKey${idx}`).value.trim();
   const st = document.getElementById(`slotSt${idx}`);
   if (!key) {
-    st.className = "vault-status err";
-    st.textContent = "Incolla prima una chiave API in questo campo.";
+    st.className = "field-msg err";
+    st.textContent = "Incolla prima una chiave API.";
     return;
   }
   const prov = detectProviderFromKey(key);
   updateSlotBadge(idx);
-  st.className = "vault-status";
+  st.className = "field-msg";
   st.textContent = `Verifica connessione su ${providerDisplayName(prov)}...`;
   try {
     const models = await listProviderModels(prov, key);
     const curSel = document.getElementById(`slotModel${idx}`).value;
     populateModelSelect(idx, models, curSel);
-    st.className = "vault-status ok";
-    st.textContent = `✓ ${providerDisplayName(prov)} connesso (${models.length} modelli disponibili).`;
+    st.className = "field-msg ok";
+    st.textContent = `Connesso (${models.length} modelli disponibili).`;
   } catch (e) {
-    st.className = "vault-status err";
-    st.textContent = `✕ Errore ${providerDisplayName(prov)}: ${String(e.message || e).slice(0, 140)}`;
+    st.className = "field-msg err";
+    st.textContent = `Errore ${providerDisplayName(prov)}: ${String(e.message || e).slice(0, 140)}`;
   }
 }
 
@@ -214,11 +247,12 @@ async function saveVaultFromUi() {
     return { key, model, provider: key ? detectProviderFromKey(key) : "" };
   });
   vault = saveVault({
+    ...vault,
     datasetPassword: pwd,
     persist: document.getElementById("vPersist").checked,
     slots,
   });
-  updateTopBadges();
+  updateUIState();
   closeVaultModal();
 }
 
@@ -229,58 +263,12 @@ function wipeVaultFromUi() {
     document.getElementById(`slotKey${i}`).value = "";
     populateModelSelect(i, [], "");
     updateSlotBadge(i);
-    const st = document.getElementById(`slotSt${i}`);
-    st.className = "vault-status";
-    st.textContent = "Chiave rimossa.";
+    document.getElementById(`slotSt${i}`).textContent = "";
   }
-  updateTopBadges();
+  updateUIState();
 }
 
-// History Drawer
-function openHistoryDrawer() {
-  const list = document.getElementById("histList");
-  const runs = logs.filter(l => l.type === "compare").slice().reverse();
-  if (!runs.length) {
-    list.innerHTML = `<div class="vault-status">Nessun test salvato in questa sessione.</div>`;
-  } else {
-    list.innerHTML = runs.map((run, i) => {
-      const dt = new Date(run.ts * 1000).toLocaleString("it-IT", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
-      const okCount = (run.results || []).filter(r => r.status === "OPTIMAL").length;
-      return `
-        <button class="hist-item" data-req="${esc(run.request_id)}">
-          <div class="hist-q">“${esc(run.query)}”</div>
-          <div class="hist-meta mono">
-            <span>${dt} · ${okCount}/3 OPTIMAL</span>
-            <span>$${(run.total_cost_usd || 0).toFixed(4)}</span>
-          </div>
-        </button>`;
-    }).join("");
-    list.querySelectorAll(".hist-item").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const found = logs.find(l => l.type === "compare" && l.request_id === btn.dataset.req);
-        if (found) {
-          lastReqId = found.request_id;
-          lastQuery = found.query;
-          renderCards(found);
-          closeHistoryDrawer();
-        }
-      });
-    });
-  }
-  document.getElementById("historyDrawer").classList.add("open");
-}
-function closeHistoryDrawer() { document.getElementById("historyDrawer").classList.remove("open"); }
-function clearHistory() {
-  if (!confirm("Vuoi cancellare tutta la cronologia dei test salvati in questo browser?")) return;
-  logs = [];
-  persistLogs();
-  updateTopBadges();
-  openHistoryDrawer();
-}
-
-// Local Dataset Loader
-function openDataModal() { document.getElementById("dataModal").classList.add("open"); }
-function closeDataModal() { document.getElementById("dataModal").classList.remove("open"); }
+// Local JSON loader inside modal
 async function handleLocalJsonFiles(fileList) {
   const st = document.getElementById("dataStatus");
   let rawFoods = null, rawRecipes = [], rawSetups = [];
@@ -293,23 +281,65 @@ async function handleLocalJsonFiles(fileList) {
       else if (nm.includes("setup") || nm.includes("profil")) rawSetups = parsed;
       else if (Array.isArray(parsed) && parsed[0]?.lipidi_100g !== undefined) rawFoods = parsed;
     } catch (e) {
-      st.className = "vault-status err";
+      st.className = "field-msg err";
       st.textContent = `Errore lettura ${file.name}: ${e.message}`;
       return;
     }
   }
   if (!rawFoods) {
-    st.className = "vault-status err";
+    st.className = "field-msg err";
     st.textContent = "Seleziona almeno master_catalogo_alimenti.json.";
     return;
   }
-  kb.loadFromObjects(rawFoods, rawRecipes, rawSetups, "Dataset Locale Caricato");
-  st.className = "vault-status ok";
-  st.textContent = `✓ Caricati in RAM: ${kb.foods.length} alimenti BDA · ${kb.recipes.length} ricette.`;
-  updateTopBadges();
+  kb.loadFromObjects(rawFoods, rawRecipes, rawSetups, "Dataset Locale");
+  st.className = "field-msg ok";
+  st.textContent = `Caricati in RAM: ${kb.foods.length} alimenti BDA · ${kb.recipes.length} ricette.`;
+  updateUIState();
 }
 
-// Export JSONL & CSV
+// History Drawer & Export
+function openHistoryDrawer() {
+  const list = document.getElementById("histList");
+  const runs = logs.filter(l => l.type === "compare").slice().reverse();
+  if (!runs.length) {
+    list.innerHTML = `<div class="field-msg">Nessuna prova registrata in questa sessione.</div>`;
+  } else {
+    list.innerHTML = runs.map(run => {
+      const dt = new Date(run.ts * 1000).toLocaleString("it-IT", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
+      const total = (run.results || []).length;
+      const okCount = (run.results || []).filter(r => r.status === "OPTIMAL").length;
+      return `
+        <button class="hist-item" data-req="${esc(run.request_id)}" type="button">
+          <div class="hist-q">${esc(run.query)}</div>
+          <div class="hist-m mono">
+            <span>${dt} · ${okCount}/${total} optimal</span>
+            <span>$${(run.total_cost_usd || 0).toFixed(4)}</span>
+          </div>
+        </button>`;
+    }).join("");
+    list.querySelectorAll(".hist-item").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const found = logs.find(l => l.type === "compare" && l.request_id === btn.dataset.req);
+        if (found) {
+          lastReqId = found.request_id;
+          lastQuery = found.query;
+          renderResults(found);
+          closeHistoryDrawer();
+        }
+      });
+    });
+  }
+  document.getElementById("historyDrawer").classList.add("open");
+}
+function closeHistoryDrawer() { document.getElementById("historyDrawer").classList.remove("open"); }
+function clearHistory() {
+  if (!confirm("Cancellare tutta la cronologia salvata nel browser?")) return;
+  logs = [];
+  persistLogs();
+  updateUIState();
+  openHistoryDrawer();
+}
+
 function downloadFile(filename, content, mime) {
   const blob = new Blob([content], { type: mime });
   const a = document.createElement("a");
@@ -319,12 +349,12 @@ function downloadFile(filename, content, mime) {
   URL.revokeObjectURL(a.href);
 }
 function exportJsonl() {
-  if (!logs.length) { alert("Nessun test eseguito ancora in questa sessione."); return; }
-  downloadFile("compare_3way_log.jsonl", logs.map(l => JSON.stringify(l)).join("\n") + "\n", "application/x-ndjson");
+  if (!logs.length) { alert("Nessun test registrato."); return; }
+  downloadFile("ketonet_benchmark_log.jsonl", logs.map(l => JSON.stringify(l)).join("\n") + "\n", "application/x-ndjson");
 }
 function exportCsv() {
   const runs = logs.filter(l => l.type === "compare");
-  if (!runs.length) { alert("Nessun test eseguito ancora."); return; }
+  if (!runs.length) { alert("Nessun test registrato."); return; }
   const votesMap = new Map();
   for (const v of logs.filter(l => l.type === "vote")) votesMap.set(`${v.request_id}:${v.engine}`, v.vote);
   const header = ["request_id", "query", "engine", "model", "status", "latency_s", "cost_usd", "attempts", "kcal", "target_kcal", "ratio", "target_ratio", "prot_g", "max_prot_g", "carb_g", "layer3", "gigo_delta_ratio", "vote"];
@@ -341,10 +371,10 @@ function exportCsv() {
       rows.push(row.join(","));
     }
   }
-  downloadFile("ketonet_3way_benchmark.csv", rows.join("\n"), "text/csv;charset=utf-8;");
+  downloadFile("ketonet_benchmark.csv", rows.join("\n"), "text/csv;charset=utf-8;");
 }
 
-// Run 3-Way Query
+// Run Query on Selected Engines Only
 async function sendQuery() {
   const inp = document.getElementById("qIn");
   const q = inp.value.trim();
@@ -353,86 +383,100 @@ async function sendQuery() {
     openVaultModal();
     return;
   }
+
+  const enabled = [...vault.enabledEngines];
+  const labels = ["Baseline v5 PRO", "BDA Clinico (Ver. A)", "Open-Domain (Ver. B)"];
+  const activeLabels = labels.filter((_, i) => enabled[i]);
+  const colsCls = `cols-${activeLabels.length}`;
+
   const btn = document.getElementById("sendBtn");
   btn.disabled = true;
+  btn.textContent = "Elaborazione...";
+
   document.getElementById("stage").innerHTML = `
-    <div class="summary-strip">
-      <div class="summary-q">Elaborazione parallela: “${esc(q)}”</div>
-      <div class="summary-kpis mono">
-        <span class="skpi">${adulto ? "Adulto" : "Pediatrico"} · Ratio ${ratio}:1${senzaLattosio ? " · Senza Lattosio" : ""}</span>
+    <div class="summary-bar">
+      <div class="summary-q">${esc(q)}</div>
+      <div class="summary-meta mono">
+        <span>${adulto ? "Adulto" : "Pediatrico"}</span>
+        <span>Ratio ${ratio}:1</span>
+        ${senzaLattosio ? "<span>Senza lattosio</span>" : ""}
       </div>
     </div>
-    <div class="grid">
-      <div class="skel"><b>1. Baseline (v5 PRO)</b><span>NLU → RAG BDA → HiGHS L1-MILP → Layer 3</span></div>
-      <div class="skel"><b>2. Ver. A (GLUT-1 su BDA)</b><span>Ragionamento clinico GLUT-1 su catalogo certificato</span></div>
-      <div class="skel"><b>3. Ver. B (Open-Domain)</b><span>Scelta libera + HiGHS + Audit GIGO vs BDA</span></div>
+    <div class="grid ${colsCls}">
+      ${activeLabels.map(l => `
+        <div class="skel">
+          <div class="spinner"></div>
+          <div style="font-weight:600;color:var(--text)">${esc(l)}</div>
+          <div style="font-size:.75rem">NLU · HiGHS L1-MILP · Verifica Layer 3</div>
+        </div>`).join("")}
     </div>`;
 
   try {
-    const data = await hub.runAll3(q, adulto, ratio, senzaLattosio, vault);
+    const data = await hub.runSelected(q, adulto, ratio, senzaLattosio, vault, enabled);
     lastReqId = data.request_id;
     lastQuery = data.query;
     logs.push(data);
     persistLogs();
-    updateTopBadges();
-    renderCards(data);
+    renderResults(data);
   } catch (e) {
     document.getElementById("stage").innerHTML =
-      `<div class="callout err" style="margin-top:12px"><b>Errore esecuzione:</b> ${esc(e.message || e)}</div>`;
+      `<div class="note-box err"><b>Errore:</b> ${esc(e.message || e)}</div>`;
   } finally {
     btn.disabled = false;
+    updateUIState();
   }
 }
 
 function buildCopyText(r) {
-  const lines = [
+  return [
     `${r.title} (${r.model})`,
-    `Macro: ${r.macro.kcal}/${r.target.kcal} kcal | Ratio ${r.macro.ratio}:1 | Prot ${r.macro.proteine_g}/${r.target.proteine}g | Carb ${r.macro.carboidrati_g}/${r.target.carboidrati}g`,
+    `Energia: ${r.macro.kcal}/${r.target.kcal} kcal | Ratio: ${r.macro.ratio}:1 | Proteine: ${r.macro.proteine_g}/${r.target.proteine}g | Carboidrati: ${r.macro.carboidrati_g}/${r.target.carboidrati}g`,
     "",
     "Ingredienti:",
     ...(r.ingredienti || []).map(i => `- ${i.nome}: ${i.quantita_g} g${i.milp_note || ""}`),
     "",
     r.procedure || "",
-  ];
-  return lines.join("\n");
+  ].join("\n");
 }
 
-function renderCards(data) {
-  const opt = (data.results || []).filter(r => r.status === "OPTIMAL");
-  const fastest = opt.length ? opt.reduce((a, b) => (a.latency_s < b.latency_s ? a : b)) : null;
-  const gigoRes = (data.results || []).find(r => r.gigo);
+function renderResults(data) {
+  const results = data.results || [];
+  const colsCls = `cols-${Math.max(1, Math.min(3, results.length))}`;
+  const gigoRes = results.find(r => r.gigo);
 
   const summary = `
-    <div class="summary-strip">
-      <div class="summary-q">“${esc(data.query)}”</div>
-      <div class="summary-kpis mono">
-        <span class="skpi">⏱ Wall ${data.wall_latency_s}s</span>
-        <span class="skpi">💰 Run $${data.total_cost_usd.toFixed(4)}</span>
-        ${fastest ? `<span class="skpi">⚡ Più veloce: ${esc(fastest.title.split(" ")[0])} (${fastest.latency_s}s)</span>` : ""}
-        ${gigoRes ? `<span class="skpi">🔬 ΔRatio GIGO: ${gigoRes.gigo.delta_ratio >= 0 ? "+" : ""}${gigoRes.gigo.delta_ratio}</span>` : ""}
+    <div class="summary-bar">
+      <div class="summary-q">${esc(data.query)}</div>
+      <div class="summary-meta mono">
+        <span>Tempo <b>${data.wall_latency_s}s</b></span>
+        <span>Costo <b>$${data.total_cost_usd.toFixed(4)}</b></span>
+        <span>${data.settings.adulto ? "Adulto" : "Pediatrico"} · ${data.settings.ratio}:1${data.settings.senza_lattosio ? " · Senza lattosio" : ""}</span>
+        ${gigoRes ? `<span>ΔRatio GIGO <b>${gigoRes.gigo.delta_ratio >= 0 ? "+" : ""}${gigoRes.gigo.delta_ratio}</b></span>` : ""}
       </div>
     </div>`;
 
-  const html = data.results.map((r, idx) => {
-    const costTxt = r.cost_usd > 0 ? `$${r.cost_usd.toFixed(4)}` : "FREE ($0)";
+  const cardsHtml = results.map((r, idx) => {
+    const costTxt = r.cost_usd > 0 ? `$${r.cost_usd.toFixed(4)}` : "$0";
     const stCls = r.status === "OPTIMAL" ? "ok" : (r.status === "BLOCKED_SAFE" || r.status === "SKIPPED" ? "warn" : "err");
     let body = "";
 
     if (r.status !== "OPTIMAL") {
-      body = `<div class="callout ${r.status === "ERROR" || r.status === "FAILED" ? "err" : ""}"><b>${esc(r.status)}</b> — ${esc(r.message)}</div>`;
+      body = `<div class="note-box ${r.status === "ERROR" || r.status === "FAILED" ? "err" : "warn"}"><b>${esc(r.status)}</b> — ${esc(r.message)}</div>`;
     } else {
       const m = r.macro, t = r.target;
       const kcalPct = pctBar(m.kcal, t.kcal);
       const protPct = pctBar(m.proteine_g, t.proteine);
       const carbPct = pctBar(m.carboidrati_g, t.carboidrati);
       const ratioOk = Math.abs(m.ratio - t.ratio) <= 0.08;
-      const notesHtml = (r.notes || []).map(n => `<div class="callout info">💡 ${esc(n)}</div>`).join("");
-      const discHtml = r.disclaimer ? `<div class="callout">⚠️ ${esc(r.disclaimer)}</div>` : "";
+
+      const notesHtml = (r.notes || []).map(n => `<div class="note-box">${esc(n)}</div>`).join("");
+      const discHtml = r.disclaimer ? `<div class="note-box warn">${esc(r.disclaimer)}</div>` : "";
+
       const ingsHtml = (r.ingredienti || []).map(i => {
         const meta = r.engine === "col_open_gigo" && i.est_100g
-          ? `<div class="ing-meta mono">Stima/100g · L:${i.est_100g.L} P:${i.est_100g.P} C:${i.est_100g.C}</div>`
+          ? `<div class="ing-meta mono">Stima/100g · L ${i.est_100g.L} · P ${i.est_100g.P} · C ${i.est_100g.C}</div>`
           : (i.id ? `<div class="ing-meta mono">${esc(i.id)}${i.milp_note ? " · " + esc(i.milp_note.trim()) : ""}</div>` : "");
-        return `<li class="ing-item"><div><div class="ing-name">${esc(i.nome)}</div>${meta}</div><span class="ing-grams mono">${i.quantita_g} g</span></li>`;
+        return `<li class="ing-row"><div><div class="ing-name">${esc(i.nome)}</div>${meta}</div><span class="ing-g mono">${i.quantita_g} g</span></li>`;
       }).join("");
 
       let gigoHtml = "";
@@ -440,76 +484,103 @@ function renderCards(data) {
         const g = r.gigo;
         const dSign = g.delta_ratio >= 0 ? "+" : "";
         const rows = (g.details || []).map(d => !d.bda_nome
-          ? `<div class="gigo-row">• <b>${esc(d.ai_nome)}</b> → nessun match diretto BDA</div>`
-          : `<div class="gigo-row">• <b>${esc(d.ai_nome)}</b> ≈ ${esc(d.bda_nome)} <span class="mono">[${esc(d.bda_id)}]</span><br><span class="mono">AI(L/P/C): ${d.ai_100g.L}/${d.ai_100g.P}/${d.ai_100g.C} vs BDA: ${d.bda_100g.L}/${d.bda_100g.P}/${d.bda_100g.C}</span></div>`
+          ? `<div class="gigo-item"><b>${esc(d.ai_nome)}</b> — nessun match BDA</div>`
+          : `<div class="gigo-item"><b>${esc(d.ai_nome)}</b> ≈ ${esc(d.bda_nome)} <span class="mono">[${esc(d.bda_id)}]</span><br><span class="mono">AI ${d.ai_100g.L}/${d.ai_100g.P}/${d.ai_100g.C} · BDA ${d.bda_100g.L}/${d.bda_100g.P}/${d.bda_100g.C}</span></div>`
         ).join("");
         gigoHtml = `
-          <div class="gigo-box">
-            <div class="gigo-head"><span>🔬 Audit GIGO vs Catalogo BDA</span><span class="mono">Match ${esc(g.matched)}</span></div>
-            <div class="gigo-nums mono">Ratio: AI <b>${g.ai_ratio}:1</b> → BDA <b>${g.bda_ratio}:1</b> (Δ ${dSign}${g.delta_ratio})<br>Prot: ${g.ai_prot}g → ${g.bda_prot}g · Carb: ${g.ai_carb}g → ${g.bda_carb}g</div>
-            <details><summary>Mostra confronto voce per voce (${(g.details || []).length})</summary><div class="gigo-rows">${rows}</div></details>
+          <div class="gigo-panel">
+            <div class="gigo-top"><span>Audit GIGO vs BDA</span><span class="mono">${esc(g.matched)}</span></div>
+            <div class="gigo-nums mono">Ratio: AI ${g.ai_ratio}:1 → BDA ${g.bda_ratio}:1 (${dSign}${g.delta_ratio}) · Prot ${g.ai_prot}g → ${g.bda_prot}g</div>
+            <details><summary>Dettaglio ingredienti (${(g.details || []).length})</summary><div class="gigo-list">${rows}</div></details>
           </div>`;
       }
 
       body = `
         ${discHtml}${notesHtml}
-        <div class="macro-grid">
-          <div class="mtile"><div class="mtile-lbl"><span>Energia</span><span class="mono">${kcalPct}%</span></div><div class="mtile-val mono">${m.kcal}<span class="mtile-tgt">/ ${t.kcal} kcal</span></div><div class="bar-track"><div class="bar-fill ${kcalPct >= 85 ? "ok" : "warn"}" style="width:${kcalPct}%"></div></div></div>
-          <div class="mtile"><div class="mtile-lbl"><span>Ratio Keto</span><span class="mono">${ratioOk ? "EXACT" : "DELTA"}</span></div><div class="mtile-val mono">${m.ratio}:1<span class="mtile-tgt">tgt ${t.ratio}:1</span></div><div class="bar-track"><div class="bar-fill ${ratioOk ? "ok" : "warn"}" style="width:100%"></div></div></div>
-          <div class="mtile"><div class="mtile-lbl"><span>Proteine (Muro)</span><span class="mono">${protPct}%</span></div><div class="mtile-val mono">${m.proteine_g}g<span class="mtile-tgt">/ max ${t.proteine}g</span></div><div class="bar-track"><div class="bar-fill ${m.proteine_g <= t.proteine + 0.05 ? "ok" : "warn"}" style="width:${protPct}%"></div></div></div>
-          <div class="mtile"><div class="mtile-lbl"><span>Carboidrati</span><span class="mono">${carbPct}%</span></div><div class="mtile-val mono">${m.carboidrati_g}g<span class="mtile-tgt">/ max ${t.carboidrati}g</span></div><div class="bar-track"><div class="bar-fill ${m.carboidrati_g <= t.carboidrati + 0.25 ? "ok" : "warn"}" style="width:${carbPct}%"></div></div></div>
+        <div class="macro-strip">
+          <div>
+            <div class="mcell-lbl">Kcal</div>
+            <div class="mcell-val mono">${m.kcal}</div>
+            <div class="mcell-tgt mono">/ ${t.kcal}</div>
+            <div class="mbar"><div class="mbar-fill ${kcalPct >= 85 ? "" : "warn"}" style="width:${kcalPct}%"></div></div>
+          </div>
+          <div>
+            <div class="mcell-lbl">Ratio</div>
+            <div class="mcell-val mono">${m.ratio}:1</div>
+            <div class="mcell-tgt mono">tgt ${t.ratio}:1</div>
+            <div class="mbar"><div class="mbar-fill ${ratioOk ? "" : "warn"}" style="width:100%"></div></div>
+          </div>
+          <div>
+            <div class="mcell-lbl">Proteine</div>
+            <div class="mcell-val mono">${m.proteine_g}g</div>
+            <div class="mcell-tgt mono">max ${t.proteine}g</div>
+            <div class="mbar"><div class="mbar-fill ${m.proteine_g <= t.proteine + 0.05 ? "" : "warn"}" style="width:${protPct}%"></div></div>
+          </div>
+          <div>
+            <div class="mcell-lbl">Carbo</div>
+            <div class="mcell-val mono">${m.carboidrati_g}g</div>
+            <div class="mcell-tgt mono">max ${t.carboidrati}g</div>
+            <div class="mbar"><div class="mbar-fill ${m.carboidrati_g <= t.carboidrati + 0.25 ? "" : "warn"}" style="width:${carbPct}%"></div></div>
+          </div>
         </div>
         <div>
-          <div class="sec-head"><span class="sec-lbl">Ingredienti certificati (${esc(r.solver_backend || "L1-MILP")} · ${r.solver_ms} ms)</span></div>
+          <div class="sec-lbl"><span>Ingredienti pesati</span><span class="mono">${esc(r.solver_backend || "L1-MILP")} · ${r.solver_ms} ms</span></div>
           <ul class="ing-list">${ingsHtml}</ul>
         </div>
         <div>
-          <div class="sec-head"><span class="sec-lbl">Procedimento culinario verificato</span></div>
-          <div class="proc-box">${esc(r.procedure)}</div>
+          <div class="sec-lbl"><span>Preparazione</span></div>
+          <div class="proc-text">${esc(r.procedure)}</div>
         </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap">
-          <span class="badge ok">🛡️ L3: ${esc(r.layer3)}</span>
-          <span class="badge">🔄 Tent. #${r.attempts}${r.fallback ? " (Fallback)" : ""}</span>
-          ${r.originality ? `<span class="badge info">✨ ${esc(r.originality)}</span>` : ""}
+        <div class="meta-line mono">
+          <span class="ok">L3: ${esc(r.layer3)}</span>
+          <span>Tent. #${r.attempts}${r.fallback ? " (Fallback)" : ""}</span>
+          ${r.originality ? `<span>${esc(r.originality)}</span>` : ""}
         </div>
         ${gigoHtml}`;
     }
 
-    const hideCls = (currentTab !== "all" && currentTab !== idx) ? " hidden-mobile" : "";
     return `
-      <article class="card e${idx}${hideCls}">
+      <article class="card">
         <div class="card-head">
-          <div><div class="card-title">${esc(r.title)}</div><div class="card-sub">${esc(r.subtitle || "")}<br><span class="mono">${esc(r.model)}</span></div></div>
-          <div class="metrics-top mono"><span class="badge ${stCls}">${esc(r.status)}</span><span class="badge">⏱ ${r.latency_s}s</span><span class="badge warn">${costTxt}</span></div>
+          <div>
+            <div class="card-title">${esc(r.title)}</div>
+            <div class="card-sub mono">${esc(r.model)}</div>
+          </div>
+          <div class="card-stats">
+            <span class="pill ${stCls}">${esc(r.status)}</span>
+            <span class="card-timing mono">${r.latency_s}s · ${costTxt}</span>
+          </div>
         </div>
         ${body}
         <div class="card-foot">
-          <button class="vbtn" data-eng="${r.engine}" data-vote="best">🏆 Migliore</button>
-          <button class="vbtn" data-eng="${r.engine}" data-vote="up">👍</button>
-          <button class="vbtn" data-eng="${r.engine}" data-vote="down">👎</button>
-          ${r.status === "OPTIMAL" ? `<button class="copy-btn" data-copy-idx="${idx}" title="Copia ricetta">📋</button>` : ""}
+          <div class="vote-group">
+            <button class="mini-btn vbtn" data-eng="${r.engine}" data-vote="best" type="button">Migliore</button>
+            <button class="mini-btn vbtn" data-eng="${r.engine}" data-vote="up" type="button">Valida</button>
+            <button class="mini-btn vbtn" data-eng="${r.engine}" data-vote="down" type="button">Critica</button>
+          </div>
+          ${r.status === "OPTIMAL" ? `<button class="mini-btn copy-btn" data-copy-idx="${idx}" type="button">Copia</button>` : ""}
         </div>
       </article>`;
   }).join("");
 
-  document.getElementById("stage").innerHTML = `${summary}<div class="grid">${html}</div>`;
+  document.getElementById("stage").innerHTML = `${summary}<div class="grid ${colsCls}">${cardsHtml}</div>`;
 
   document.querySelectorAll(".vbtn").forEach(btn => {
     btn.addEventListener("click", () => {
-      btn.parentElement.querySelectorAll(".vbtn").forEach(b => b.classList.remove("voted"));
-      btn.classList.add("voted");
+      btn.parentElement.querySelectorAll(".vbtn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
       logs.push({ ts: Date.now() / 1000, type: "vote", request_id: lastReqId, query: lastQuery, engine: btn.dataset.eng, vote: btn.dataset.vote });
       persistLogs();
     });
   });
   document.querySelectorAll(".copy-btn").forEach(btn => {
     btn.addEventListener("click", async () => {
-      const r = data.results[Number(btn.dataset.copyIdx)];
+      const r = results[Number(btn.dataset.copyIdx)];
       if (!r) return;
       try {
         await navigator.clipboard.writeText(buildCopyText(r));
-        btn.textContent = "✓";
-        setTimeout(() => { btn.textContent = "📋"; }, 1400);
+        btn.textContent = "Copiato";
+        setTimeout(() => { btn.textContent = "Copia"; }, 1400);
       } catch {}
     });
   });
@@ -521,13 +592,12 @@ function startMic() {
   const rec = new SR();
   rec.lang = "it-IT";
   const mb = document.getElementById("micBtn");
-  mb.textContent = "🔴";
+  mb.classList.add("recording");
   rec.onresult = e => { document.getElementById("qIn").value = e.results[0][0].transcript; };
-  rec.onend = () => { mb.textContent = "🎤"; };
+  rec.onend = () => { mb.classList.remove("recording"); };
   rec.start();
 }
 
-// Bootstrap
 async function bootstrap() {
   initTheme();
   if (vault.datasetPassword) {
@@ -536,7 +606,7 @@ async function bootstrap() {
   } else {
     try { await kb.loadDefaultFromRepo(); } catch {}
   }
-  updateTopBadges();
+  updateUIState();
 
   document.getElementById("themeBtn").addEventListener("click", toggleTheme);
   document.getElementById("openVaultBtn").addEventListener("click", openVaultModal);
@@ -545,11 +615,12 @@ async function bootstrap() {
   document.getElementById("saveVaultBtn").addEventListener("click", saveVaultFromUi);
   document.getElementById("clearVaultBtn").addEventListener("click", wipeVaultFromUi);
   document.getElementById("unlockDatasetBtn").addEventListener("click", () => unlockDatasetFromUi(false));
+  document.getElementById("localJsonInput").addEventListener("change", e => handleLocalJsonFiles(e.target.files));
 
   for (let i = 0; i < 3; i++) {
+    document.getElementById(`engTog${i}`).addEventListener("click", () => toggleEngine(i));
     document.getElementById(`slotKey${i}`).addEventListener("input", () => updateSlotBadge(i));
     document.getElementById(`slotTest${i}`).addEventListener("click", () => verifySlot(i));
-    document.getElementById(`slotChip${i}`).addEventListener("click", openVaultModal);
     document.getElementById(`slotEye${i}`).addEventListener("click", () => {
       const inp = document.getElementById(`slotKey${i}`);
       inp.type = inp.type === "password" ? "text" : "password";
@@ -563,11 +634,6 @@ async function bootstrap() {
   document.getElementById("openHistoryBtn").addEventListener("click", openHistoryDrawer);
   document.getElementById("closeHistoryBtn").addEventListener("click", closeHistoryDrawer);
   document.getElementById("clearHistoryBtn").addEventListener("click", clearHistory);
-
-  document.getElementById("openDataBtn").addEventListener("click", openDataModal);
-  document.getElementById("closeDataBtn").addEventListener("click", closeDataModal);
-  document.getElementById("localJsonInput").addEventListener("change", e => handleLocalJsonFiles(e.target.files));
-
   document.getElementById("exportJsonlBtn").addEventListener("click", exportJsonl);
   document.getElementById("exportCsvBtn").addEventListener("click", exportCsv);
 
@@ -596,19 +662,10 @@ async function bootstrap() {
     document.getElementById("btnLac").classList.toggle("active", senzaLattosio);
   });
 
-  document.querySelectorAll(".chip").forEach(ch => {
+  document.querySelectorAll(".ex-btn").forEach(ch => {
     ch.addEventListener("click", () => {
       document.getElementById("qIn").value = ch.dataset.q;
       sendQuery();
-    });
-  });
-  document.querySelectorAll(".mtab").forEach(tab => {
-    tab.addEventListener("click", () => {
-      const idx = tab.dataset.tab === "all" ? "all" : Number(tab.dataset.tab);
-      currentTab = idx;
-      document.querySelectorAll(".mtab").forEach(t => t.classList.remove("active"));
-      tab.classList.add("active");
-      document.querySelectorAll(".card").forEach((c, i) => c.classList.toggle("hidden-mobile", idx !== "all" && idx !== i));
     });
   });
 
@@ -617,7 +674,6 @@ async function bootstrap() {
   document.getElementById("micBtn").addEventListener("click", startMic);
 
   document.getElementById("vaultModal").addEventListener("click", e => { if (e.target.id === "vaultModal") closeVaultModal(); });
-  document.getElementById("dataModal").addEventListener("click", e => { if (e.target.id === "dataModal") closeDataModal(); });
   document.getElementById("historyDrawer").addEventListener("click", e => { if (e.target.id === "historyDrawer") closeHistoryDrawer(); });
 }
 

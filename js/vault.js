@@ -1,16 +1,16 @@
 /**
- * Ketonet AI — Vendor-Agnostic 3-Slot BYOK Vault (Zero-Knowledge)
- * Users paste any API key into Slot 1, 2, or 3 without choosing a vendor.
- * Provider is auto-detected from key format and stored strictly in local browser storage.
+ * Ketonet AI — Vendor-Agnostic 3-Slot BYOK Vault & Engine Toggle Persistence
+ * Credentials remain strictly in local browser storage (Zero-Knowledge).
  */
 
-const STORAGE_KEY = "ketonet_byok_vault_v2";
+const STORAGE_KEY = "ketonet_byok_vault_v3";
 
 const DEFAULT_SLOT = () => ({ key: "", model: "", provider: "" });
 
 const DEFAULT_VAULT = {
   persist: true,
   datasetPassword: "",
+  enabledEngines: [true, true, true], // [Baseline, BDA Clinico, Open + GIGO]
   slots: [DEFAULT_SLOT(), DEFAULT_SLOT(), DEFAULT_SLOT()],
 };
 
@@ -23,7 +23,7 @@ export function detectProviderFromKey(rawKey) {
   if (k.startsWith("AIza")) return "gemini";
   if (k.startsWith("github_pat_") || k.startsWith("ghp_")) return "github";
   if (k.startsWith("sk-")) return "openai";
-  return "openai"; // fallback for OpenAI-compatible keys
+  return "openai";
 }
 
 export function providerDisplayName(prov) {
@@ -31,34 +31,11 @@ export function providerDisplayName(prov) {
     groq: "Groq",
     anthropic: "Anthropic",
     openai: "OpenAI",
-    gemini: "Google Gemini",
+    gemini: "Gemini",
     openrouter: "OpenRouter",
     github: "GitHub Models",
   };
   return map[prov] || "Auto";
-}
-
-export function loadVault() {
-  try {
-    const rawLocal = localStorage.getItem(STORAGE_KEY);
-    if (rawLocal) return normalizeVault(JSON.parse(rawLocal), true);
-    const rawSession = sessionStorage.getItem(STORAGE_KEY);
-    if (rawSession) return normalizeVault(JSON.parse(rawSession), false);
-    // Migrate password/keys gently if user had v1 vault
-    const v1Raw = localStorage.getItem("ketonet_byok_vault_v1");
-    if (v1Raw) {
-      const v1 = JSON.parse(v1Raw);
-      const slots = [DEFAULT_SLOT(), DEFAULT_SLOT(), DEFAULT_SLOT()];
-      let idx = 0;
-      if (v1.groqKey && idx < 3) slots[idx++] = { key: v1.groqKey, model: v1.groqModel || "", provider: "groq" };
-      if (v1.anthropicKey && idx < 3) slots[idx++] = { key: v1.anthropicKey, model: "", provider: "anthropic" };
-      if (v1.openaiKey && idx < 3) slots[idx++] = { key: v1.openaiKey, model: v1.openaiModel || "", provider: "openai" };
-      return normalizeVault({ persist: true, datasetPassword: v1.datasetPassword || "", slots }, true);
-    }
-  } catch (e) {
-    console.warn("Vault load fallback:", e);
-  }
-  return { ...DEFAULT_VAULT, slots: [DEFAULT_SLOT(), DEFAULT_SLOT(), DEFAULT_SLOT()] };
 }
 
 function normalizeVault(data, persist) {
@@ -72,11 +49,34 @@ function normalizeVault(data, persist) {
       provider: key ? (s.provider || detectProviderFromKey(key)) : "",
     };
   });
+  let enabled = Array.isArray(data?.enabledEngines) && data.enabledEngines.length === 3
+    ? data.enabledEngines.map(Boolean)
+    : [true, true, true];
+  if (!enabled.some(Boolean)) enabled = [true, false, false];
   return {
     persist: Boolean(persist),
     datasetPassword: String(data?.datasetPassword || "").trim(),
+    enabledEngines: enabled,
     slots,
   };
+}
+
+export function loadVault() {
+  try {
+    const rawLocal = localStorage.getItem(STORAGE_KEY);
+    if (rawLocal) return normalizeVault(JSON.parse(rawLocal), true);
+    const rawSession = sessionStorage.getItem(STORAGE_KEY);
+    if (rawSession) return normalizeVault(JSON.parse(rawSession), false);
+    // Seamless migration from v2
+    const v2Raw = localStorage.getItem("ketonet_byok_vault_v2") || sessionStorage.getItem("ketonet_byok_vault_v2");
+    if (v2Raw) {
+      const v2 = JSON.parse(v2Raw);
+      return normalizeVault(v2, Boolean(localStorage.getItem("ketonet_byok_vault_v2")));
+    }
+  } catch (e) {
+    console.warn("Vault load fallback:", e);
+  }
+  return normalizeVault(DEFAULT_VAULT, true);
 }
 
 export function saveVault(data) {
@@ -90,7 +90,7 @@ export function saveVault(data) {
       localStorage.removeItem(STORAGE_KEY);
     }
   } catch (e) {
-    console.error("Errore salvataggio Vault:", e);
+    console.error("Vault save error:", e);
   }
   return clean;
 }
@@ -100,7 +100,7 @@ export function clearVault() {
     localStorage.removeItem(STORAGE_KEY);
     sessionStorage.removeItem(STORAGE_KEY);
   } catch {}
-  return { ...DEFAULT_VAULT, slots: [DEFAULT_SLOT(), DEFAULT_SLOT(), DEFAULT_SLOT()] };
+  return normalizeVault(DEFAULT_VAULT, true);
 }
 
 export function hasAnyKey(vault) {
@@ -108,7 +108,6 @@ export function hasAnyKey(vault) {
 }
 
 export function resolveSlotForColumn(vault, colIndex) {
-  // Cascade: Slot[colIndex] -> previous filled slot -> first filled slot
   if (vault.slots[colIndex]?.key) return vault.slots[colIndex];
   for (let i = colIndex - 1; i >= 0; i--) {
     if (vault.slots[i]?.key) return vault.slots[i];

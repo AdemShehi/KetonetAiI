@@ -142,7 +142,7 @@ export class ThreeWayHub {
     const cfg = await this._resolveColConfig(0, vault);
     if (!cfg) {
       return {
-        engine: "col_baseline", title: "1. Baseline (v5 PRO)", subtitle: "Dispensa compatta BDA · Proxy On-Premise",
+        engine: "col_baseline", title: "Baseline v5 PRO", subtitle: "Catalogo BDA compatto · Proxy On-Premise",
         model: "Non configurata", status: "SKIPPED",
         message: "Inserisci almeno una chiave API in 🔐 Accesso & Chiavi.",
         latency_s: 0, cost_usd: 0,
@@ -153,7 +153,7 @@ export class ThreeWayHub {
       const nlu = await this._parseNlu(cfg, rawQ, adulto, senzaLattosio, false, tel);
       if (nlu.non_commestibile) {
         return {
-          engine: "col_baseline", title: "1. Baseline (v5 PRO)", subtitle: "Dispensa compatta BDA · Proxy On-Premise",
+          engine: "col_baseline", title: "Baseline v5 PRO", subtitle: "Catalogo BDA compatto · Proxy On-Premise",
           model: cfg.label, status: "BLOCKED_SAFE",
           message: "Blocco Sicurezza SaMD: richiesta non commestibile o alcolica.",
           latency_s: Math.round((performance.now() - t0) / 10) / 100, cost_usd: Math.round(tel.costUsd * 1e5) / 1e5,
@@ -212,7 +212,7 @@ export class ThreeWayHub {
 
       if (!sol || !sol.ok) {
         return {
-          engine: "col_baseline", title: "1. Baseline (v5 PRO)", subtitle: "Dispensa compatta BDA · Proxy On-Premise",
+          engine: "col_baseline", title: "Baseline v5 PRO", subtitle: "Catalogo BDA compatto · Proxy On-Premise",
           model: cfg.label, status: "FAILED", message: sol?.reason || "Combinazione non risolvibile.",
           latency_s: Math.round((performance.now() - t0) / 10) / 100, cost_usd: Math.round(tel.costUsd * 1e5) / 1e5,
         };
@@ -220,7 +220,7 @@ export class ThreeWayHub {
       const { proc, l3 } = await this._writeVerified(cfg, concetto, sol.ingredienti, tel);
       const orig = this.kb.evaluateJaccard(sol.ingredienti);
       return {
-        engine: "col_baseline", title: "1. Baseline (v5 PRO)", subtitle: "Dispensa compatta BDA · Proxy On-Premise",
+        engine: "col_baseline", title: "Baseline v5 PRO", subtitle: "Catalogo BDA compatto · Proxy On-Premise",
         model: cfg.label, status: "OPTIMAL", attempts: attDone, fallback: fb,
         solver_ms: sol.ms, solver_backend: sol.backend, target, notes: rag.notes,
         macro: sol.macro, ingredienti: sol.ingredienti, procedure: proc, layer3: l3,
@@ -229,7 +229,7 @@ export class ThreeWayHub {
       };
     } catch (e) {
       return {
-        engine: "col_baseline", title: "1. Baseline (v5 PRO)", subtitle: "Dispensa compatta BDA · Proxy On-Premise",
+        engine: "col_baseline", title: "Baseline v5 PRO", subtitle: "Catalogo BDA compatto · Proxy On-Premise",
         model: cfg.label, status: "ERROR", message: String(e.message || e).slice(0, 240),
         latency_s: Math.round((performance.now() - t0) / 10) / 100, cost_usd: Math.round(tel.costUsd * 1e5) / 1e5,
       };
@@ -241,7 +241,7 @@ export class ThreeWayHub {
     const cfg = await this._resolveColConfig(1, vault);
     if (!cfg) {
       return {
-        engine: "col_closed_bda", title: "2. Ver. A (GLUT-1 su BDA)", subtitle: "Catalogo BDA · Ragionamento Clinico AI",
+        engine: "col_closed_bda", title: "BDA Clinico (Ver. A)", subtitle: "Catalogo certificato BDA · Jaccard",
         model: "Non configurata", status: "SKIPPED",
         message: "Inserisci una chiave API in 🔐 Accesso & Chiavi.",
         latency_s: 0, cost_usd: 0,
@@ -252,7 +252,7 @@ export class ThreeWayHub {
       const nlu = await this._parseNlu(cfg, rawQ, adulto, senzaLattosio, true, tel);
       if (nlu.non_commestibile) {
         return {
-          engine: "col_closed_bda", title: "2. Ver. A (GLUT-1 su BDA)", subtitle: "Catalogo BDA · Ragionamento Clinico AI",
+          engine: "col_closed_bda", title: "BDA Clinico (Ver. A)", subtitle: "Catalogo certificato BDA · Jaccard",
           model: cfg.label, status: "BLOCKED_SAFE",
           message: "Blocco Sicurezza SaMD: richiesta non commestibile o alcolica.",
           latency_s: Math.round((performance.now() - t0) / 10) / 100, cost_usd: Math.round(tel.costUsd * 1e5) / 1e5,
@@ -322,7 +322,7 @@ export class ThreeWayHub {
 
       if (!sol || !sol.ok) {
         return {
-          engine: "col_closed_bda", title: "2. Ver. A (GLUT-1 su BDA)", subtitle: "Catalogo BDA · Ragionamento Clinico AI",
+          engine: "col_closed_bda", title: "BDA Clinico (Ver. A)", subtitle: "Catalogo certificato BDA · Jaccard",
           model: cfg.label, status: "FAILED", message: sol?.reason || "Errore solver",
           latency_s: Math.round((performance.now() - t0) / 10) / 100, cost_usd: Math.round(tel.costUsd * 1e5) / 1e5,
         };
@@ -332,7 +332,7 @@ export class ThreeWayHub {
       const allNotes = [...rag.notes];
       if (noteChef) allNotes.unshift(noteChef);
       return {
-        engine: "col_closed_bda", title: "2. Ver. A (GLUT-1 su BDA)", subtitle: "Catalogo BDA · Ragionamento Clinico AI",
+        engine: "col_closed_bda", title: "BDA Clinico (Ver. A)", subtitle: "Catalogo certificato BDA · Jaccard",
         model: cfg.label, status: "OPTIMAL", attempts: attDone, solver_ms: sol.ms, solver_backend: sol.backend,
         target, notes: allNotes, macro: sol.macro, ingredienti: sol.ingredienti, procedure: proc, layer3: l3,
         originality: `${orig.label} (Jaccard ${orig.pct}% vs '${orig.closest}')`,
@@ -340,7 +340,7 @@ export class ThreeWayHub {
       };
     } catch (e) {
       return {
-        engine: "col_closed_bda", title: "2. Ver. A (GLUT-1 su BDA)", subtitle: "Catalogo BDA · Ragionamento Clinico AI",
+        engine: "col_closed_bda", title: "BDA Clinico (Ver. A)", subtitle: "Catalogo certificato BDA · Jaccard",
         model: cfg.label, status: "ERROR", message: String(e.message || e).slice(0, 240),
         latency_s: Math.round((performance.now() - t0) / 10) / 100, cost_usd: Math.round(tel.costUsd * 1e5) / 1e5,
       };
@@ -352,7 +352,7 @@ export class ThreeWayHub {
     const cfg = await this._resolveColConfig(2, vault);
     if (!cfg) {
       return {
-        engine: "col_open_gigo", title: "3. Ver. B (Open-Domain)", subtitle: "Scelta Libera AI · Audit GIGO vs BDA",
+        engine: "col_open_gigo", title: "Open-Domain (Ver. B)", subtitle: "Ingredienti liberi · Audit GIGO vs BDA",
         model: "Non configurata", status: "SKIPPED",
         message: "Inserisci una chiave API in 🔐 Accesso & Chiavi.",
         latency_s: 0, cost_usd: 0,
@@ -363,7 +363,7 @@ export class ThreeWayHub {
       const nlu = await this._parseNlu(cfg, rawQ, adulto, senzaLattosio, true, tel);
       if (nlu.non_commestibile) {
         return {
-          engine: "col_open_gigo", title: "3. Ver. B (Open-Domain)", subtitle: "Scelta Libera AI · Audit GIGO vs BDA",
+          engine: "col_open_gigo", title: "Open-Domain (Ver. B)", subtitle: "Ingredienti liberi · Audit GIGO vs BDA",
           model: cfg.label, status: "BLOCKED_SAFE",
           message: "Blocco Sicurezza SaMD: richiesta non commestibile o alcolica.",
           latency_s: Math.round((performance.now() - t0) / 10) / 100, cost_usd: Math.round(tel.costUsd * 1e5) / 1e5,
@@ -433,7 +433,7 @@ export class ThreeWayHub {
 
       if (!sol || !sol.ok) {
         return {
-          engine: "col_open_gigo", title: "3. Ver. B (Open-Domain)", subtitle: "Scelta Libera AI · Audit GIGO vs BDA",
+          engine: "col_open_gigo", title: "Open-Domain (Ver. B)", subtitle: "Ingredienti liberi · Audit GIGO vs BDA",
           model: cfg.label, status: "FAILED", message: lastErr,
           latency_s: Math.round((performance.now() - t0) / 10) / 100, cost_usd: Math.round(tel.costUsd * 1e5) / 1e5,
         };
@@ -441,7 +441,7 @@ export class ThreeWayHub {
       const { proc, l3 } = await this._writeVerified(cfg, concetto, sol.ingredienti, tel);
       const gigo = this.kb.auditGigo(sol.ingredienti, sol.macro);
       return {
-        engine: "col_open_gigo", title: "3. Ver. B (Open-Domain)", subtitle: "Scelta Libera AI · Audit GIGO vs BDA",
+        engine: "col_open_gigo", title: "Open-Domain (Ver. B)", subtitle: "Ingredienti liberi · Audit GIGO vs BDA",
         model: cfg.label, status: "OPTIMAL", attempts: attDone, solver_ms: sol.ms, solver_backend: sol.backend,
         target, notes: noteCl ? [noteCl] : [], macro: sol.macro, ingredienti: sol.ingredienti,
         procedure: proc, layer3: l3, gigo,
@@ -450,27 +450,32 @@ export class ThreeWayHub {
       };
     } catch (e) {
       return {
-        engine: "col_open_gigo", title: "3. Ver. B (Open-Domain)", subtitle: "Scelta Libera AI · Audit GIGO vs BDA",
+        engine: "col_open_gigo", title: "Open-Domain (Ver. B)", subtitle: "Ingredienti liberi · Audit GIGO vs BDA",
         model: cfg.label, status: "ERROR", message: String(e.message || e).slice(0, 240),
         latency_s: Math.round((performance.now() - t0) / 10) / 100, cost_usd: Math.round(tel.costUsd * 1e5) / 1e5,
       };
     }
   }
 
-  async runAll3(query, adulto, ratio, senzaLattosio, vault) {
+  async runSelected(query, adulto, ratio, senzaLattosio, vault, enabledFlags = [true, true, true]) {
     const t0 = performance.now();
-    const results = await Promise.all([
-      this.runCol0Baseline(query, adulto, ratio, senzaLattosio, vault),
-      this.runCol1Closed(query, adulto, ratio, senzaLattosio, vault),
-      this.runCol2Open(query, adulto, ratio, senzaLattosio, vault),
-    ]);
+    const runners = [
+      () => this.runCol0Baseline(query, adulto, ratio, senzaLattosio, vault),
+      () => this.runCol1Closed(query, adulto, ratio, senzaLattosio, vault),
+      () => this.runCol2Open(query, adulto, ratio, senzaLattosio, vault),
+    ];
+    const tasks = [];
+    for (let i = 0; i < 3; i++) {
+      if (enabledFlags[i]) tasks.push(runners[i]());
+    }
+    const results = await Promise.all(tasks);
     const totalCost = Math.round(results.reduce((s, r) => s + (r.cost_usd || 0), 0) * 1e5) / 1e5;
     return {
       ts: Date.now() / 1000,
       type: "compare",
       request_id: `req_${Date.now()}`,
       query,
-      settings: { adulto, ratio, senza_lattosio: senzaLattosio },
+      settings: { adulto, ratio, senza_lattosio: senzaLattosio, enabled: [...enabledFlags] },
       wall_latency_s: Math.round((performance.now() - t0) / 10) / 100,
       total_cost_usd: totalCost,
       results,
