@@ -23,7 +23,7 @@ export function detectProviderFromKey(rawKey) {
   if (k.startsWith("AIza")) return "gemini";
   if (k.startsWith("github_pat_") || k.startsWith("ghp_")) return "github";
   if (k.startsWith("sk-")) return "openai";
-  return "openai";
+if (k.startsWith("AIza") || k.startsWith("AQ.")) return "gemini";  return "openai";
 }
 
 export function providerDisplayName(prov) {
