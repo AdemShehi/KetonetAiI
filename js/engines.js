@@ -144,7 +144,7 @@ export class ThreeWayHub {
       return {
         engine: "col_baseline", title: "Baseline v5 PRO", subtitle: "Catalogo BDA compatto · Proxy On-Premise",
         model: "Non configurata", status: "SKIPPED",
-        message: "Inserisci almeno una chiave API in 🔐 Accesso & Chiavi.",
+        message: "Inserisci almeno una chiave API in Accesso e chiavi.",
         latency_s: 0, cost_usd: 0,
       };
     }
@@ -243,7 +243,7 @@ export class ThreeWayHub {
       return {
         engine: "col_closed_bda", title: "BDA Clinico (Ver. A)", subtitle: "Catalogo certificato BDA · Jaccard",
         model: "Non configurata", status: "SKIPPED",
-        message: "Inserisci una chiave API in 🔐 Accesso & Chiavi.",
+        message: "Inserisci una chiave API in Accesso e chiavi.",
         latency_s: 0, cost_usd: 0,
       };
     }
@@ -354,7 +354,7 @@ export class ThreeWayHub {
       return {
         engine: "col_open_gigo", title: "Open-Domain (Ver. B)", subtitle: "Ingredienti liberi · Audit GIGO vs BDA",
         model: "Non configurata", status: "SKIPPED",
-        message: "Inserisci una chiave API in 🔐 Accesso & Chiavi.",
+        message: "Inserisci una chiave API in Accesso e chiavi.",
         latency_s: 0, cost_usd: 0,
       };
     }
