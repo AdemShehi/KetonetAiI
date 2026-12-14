@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
   <title>Ketonet AI · GLUT-1 Neuro-Symbolic 3-Way Benchmark (Politecnico di Milano)</title>
   <meta name="description" content="Prototipo sperimentale di tesi magistrale (Politecnico di Milano - DEIB): generazione pasti chetogenici GLUT-1 con architettura neuro-simbolica (LLM + HiGHS L1-MILP + Layer 3 Verifier).">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self' https://api.groq.com https://api.anthropic.com https://api.openai.com https://cdn.jsdelivr.net; img-src 'self' data:;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self' https://api.groq.com https://api.anthropic.com https://api.openai.com https://openrouter.ai https://generativelanguage.googleapis.com https://models.github.ai https://cdn.jsdelivr.net; img-src 'self' data:;">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./css/style.css">
 </head>
 <body>
@@ -18,7 +18,7 @@
     <div class="nav-top">
       <div class="brand">
         <div class="logo-box" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 2v20M2 12h20"/><circle cx="12" cy="12" r="9"/>
           </svg>
         </div>
@@ -26,18 +26,19 @@
           <div class="brand-title">
             Ketonet AI <span class="tag-clinical">GLUT-1 SaMD Benchmark</span>
           </div>
-          <div class="brand-sub">Politecnico di Milano (DEIB) · Architettura Neuro-Simbolica Client-Side (BYOK Zero-Knowledge)</div>
+          <div class="brand-sub">Politecnico di Milano (DEIB) · Architettura Neuro-Simbolica Client-Side · BYOK AES-256</div>
         </div>
       </div>
 
       <div class="nav-actions">
-        <span class="kpi-pill"><span class="dot warn" id="vaultDot"></span><span id="vaultTxt">Caricamento...</span></span>
-        <span class="kpi-pill mono" id="spendBox">$0.0000 · 0 run</span>
-        <button class="icon-btn highlight" id="openVaultBtn" title="Inserisci o verifica le tue chiavi API">🔐 Accesso & Chiavi</button>
-        <button class="icon-btn" id="openDataBtn" title="Carica il dataset JSON completo in locale">📂 Dataset</button>
+        <span class="status-pill"><span class="dot offline" id="vaultDot"></span><span id="vaultTxt">Caricamento...</span></span>
+        <span class="status-pill mono" id="spendBox">$0.0000 · 0 run</span>
+        <button class="icon-btn highlight" id="openVaultBtn" title="Sblocca dataset e configura le chiavi API">🔐 Accesso & Chiavi</button>
+        <button class="icon-btn" id="openHistoryBtn" title="Cronologia prove della sessione">🕘 Cronologia</button>
+        <button class="icon-btn" id="openDataBtn" title="Carica file JSON locali in RAM">📂 Dataset</button>
         <button class="icon-btn" id="exportJsonlBtn" title="Scarica log completo JSONL">⬇ JSONL</button>
-        <button class="icon-btn" id="exportCsvBtn" title="Scarica tabella CSV per la tesi">⬇ CSV</button>
-        <button class="icon-btn" id="themeBtn" title="Cambia tema Chiaro/Scuro">🌙</button>
+        <button class="icon-btn" id="exportCsvBtn" title="Scarica tabella CSV">⬇ CSV</button>
+        <button class="icon-btn" id="themeBtn" title="Tema Chiaro / Scuro">🌙</button>
       </div>
     </div>
 
@@ -52,16 +53,10 @@
       </div>
       <button class="toggle-pill" id="btnLac">Senza Lattosio</button>
 
-      <div class="controls-right">
-        <select class="preset-select" id="presetSel" title="Modello Frontier per Ver. A e Ver. B">
-          <option value="anthropic:sonnet_smart" selected>Frontier: Claude Sonnet + Haiku (~2¢)</option>
-          <option value="anthropic:haiku_eco">Frontier: Claude Haiku Eco (~0.2¢)</option>
-          <option value="anthropic:opus_pro">Frontier: Claude Opus Pro (~6¢)</option>
-          <option value="anthropic:fable_max">Frontier: Claude Fable Max (~15-30¢)</option>
-          <option value="openai:gpt-4o-mini">Frontier: OpenAI gpt-4o-mini (~0.2¢)</option>
-          <option value="openai:gpt-4o">Frontier: OpenAI gpt-4o (~2¢)</option>
-          <option value="openai:gpt-4.1">Frontier: OpenAI gpt-4.1 (~2¢)</option>
-        </select>
+      <div class="slots-summary">
+        <button class="slot-chip s0" id="slotChip0" title="Clicca per modificare Chiave #1"><span class="sdot"></span>Col 1: —</button>
+        <button class="slot-chip s1" id="slotChip1" title="Clicca per modificare Chiave #2"><span class="sdot"></span>Col 2: —</button>
+        <button class="slot-chip s2" id="slotChip2" title="Clicca per modificare Chiave #3"><span class="sdot"></span>Col 3: —</button>
       </div>
     </div>
   </div>
@@ -87,27 +82,28 @@
 
   <div id="stage">
     <div class="hero-empty">
-      <h2>Valutazione Comparativa a 3 Vie · Terapia Chetogenica GLUT-1</h2>
+      <div class="hero-eyebrow">Neuro-Symbolic Clinical Workbench · GLUT-1</div>
+      <h2>Valutazione Comparativa a 3 Vie in Linguaggio Naturale</h2>
       <p>
-        Applicazione 100% statica in esecuzione nel browser con solutore matematico <b>HiGHS L1-MILP (WebAssembly)</b> e
-        <b>Layer 3 Faithfulness Verifier</b>. Inserisci la tua chiave API (Anthropic, OpenAI o Groq): resta salvata
-        <b>solo localmente nel tuo browser</b> e non viene mai inviata ad alcun server intermedio.
+        Esegue nel browser il solutore deterministico <b>HiGHS L1-MILP (WebAssembly)</b> e il <b>Layer 3 Faithfulness Verifier</b>.
+        Incolla qualsiasi chiave API (OpenAI, Anthropic, Groq, Google Gemini o OpenRouter): il provider viene riconosciuto
+        <b>automaticamente</b> e le credenziali restano salvate solo nel tuo browser.
       </p>
       <div class="hero-cta">
-        <button class="btn-primary" id="heroVaultBtn">🔐 Sblocca Dataset & Configura API Key</button>
+        <button class="btn-primary" id="heroVaultBtn">🔐 Sblocca Dataset & Inserisci Chiave API</button>
       </div>
       <div class="tier-preview">
         <div class="tp">
-          <b style="color:var(--c0)">1. Baseline Open-Weight (Groq v5 PRO)</b>
-          <span>Proxy prestazionale del deployment On-Premise su GPU locale RTX 4090 (GDPR Art. 9 · costo API $0).</span>
+          <b style="color:var(--c0)">1. Baseline (v5 PRO · Dispensa compatta)</b>
+          <span>Architettura chiusa su catalogo BDA con Few-Shot RAG e Fallback Clinico SaMD (proxy On-Premise RTX 4090).</span>
         </div>
         <div class="tp">
-          <b style="color:var(--c1)">2. Frontier Ver. A (GLUT-1 su Catalogo BDA)</b>
-          <span>Ragionamento clinico autonomo ancorato al catalogo nutrizionale certificato BDA + originalità Jaccard.</span>
+          <b style="color:var(--c1)">2. Ver. A (GLUT-1 su Catalogo BDA)</b>
+          <span>Ragionamento clinico autonomo ancorato ai 2.644 alimenti certificati BDA + indice di originalità Jaccard.</span>
         </div>
         <div class="tp">
-          <b style="color:var(--c2)">3. Frontier Ver. B (Open-Domain + Audit GIGO)</b>
-          <span>Scelta libera degli ingredienti con stime macro/100g confrontate a valle con BDA per misurare il rischio GIGO.</span>
+          <b style="color:var(--c2)">3. Ver. B (Open-Domain + Audit GIGO)</b>
+          <span>Scelta libera degli ingredienti con stime macro/100g confrontate a valle con BDA per misurare lo scostamento GIGO.</span>
         </div>
       </div>
     </div>
@@ -121,104 +117,107 @@
 <div class="dock">
   <div class="dock-inner">
     <button class="btn-mic" id="micBtn" title="Dettatura vocale italiana">🎤</button>
-    <input id="qIn" placeholder="Es. Vorrei un brasato di vitello al vino rosso con patate, oppure salmone e zucchine...">
+    <input id="qIn" placeholder="Scrivi o detta cosa vorresti mangiare (es. brasato di vitello, salmone e zucchine, merenda al cacao)...">
     <button class="btn-primary" id="sendBtn">Confronta i 3 Motori</button>
   </div>
 </div>
 
-<!-- MODAL 1: BYOK API KEY VAULT -->
+<!-- MODAL 1: UNIFIED VENDOR-AGNOSTIC 3-SLOT ACCESS & KEYS -->
 <div class="modal-bg" id="vaultModal">
   <div class="modal">
     <div class="modal-head">
       <div>
-        <h3>🔑 API Key Vault (Bring Your Own Key)</h3>
+        <h3>🔐 Accesso Dataset & Chiavi API (Rilevamento Automatico)</h3>
         <p class="sub-p">
-          Le chiavi restano salvate <b>solo nel tuo browser</b> e chiamano direttamente gli endpoint ufficiali HTTPS dei provider.
-          Puoi inserire anche <b>una sola chiave</b> (es. solo OpenAI, solo Anthropic o solo Groq) per testare subito tutte e 3 le architetture.
+          Incolla <b>qualsiasi chiave API</b> (OpenAI, Anthropic, Groq, Google Gemini o OpenRouter) senza scegliere il vendor:
+          il sistema riconosce automaticamente il provider dal formato della chiave. Ti basta inserire anche <b>una sola chiave nel Campo #1</b> per testare tutte e 3 le colonne.
         </p>
       </div>
-      <button class="icon-btn" id="closeVaultBtn">✕</button>
+      <button class="icon-btn sm" id="closeVaultBtn">✕</button>
     </div>
 
-    <div class="vault-grid">
-      <!-- Encrypted Clinical Dataset Unlock -->
-      <div class="vault-card" style="border-color: var(--primary);">
+    <div class="vault-section">
+      <!-- Dataset Unlock -->
+      <div class="vault-card accent">
         <div class="vault-card-head">
-          <span class="vault-card-title" style="color:var(--primary)">🔐 0. Sblocco Dataset Clinico Cifrato (AES-256-GCM)</span>
-          <span class="badge info">Obbligatorio 1ª volta</span>
+          <span class="vault-card-title" style="color:var(--primary)">🛡️ Sblocco Dataset Clinico Cifrato (AES-256-GCM)</span>
+          <span class="badge info">Richiesto 1ª volta</span>
         </div>
         <div class="field-row">
-          <input id="vDatasetPwd" type="password" class="mono" placeholder="Inserisci la password fornita dall'autore...">
-          <button class="icon-btn highlight" id="unlockDatasetBtn">Sblocca Dataset</button>
+          <div class="key-input-wrap">
+            <input id="vDatasetPwd" type="password" class="mono" placeholder="Inserisci la password del dataset...">
+            <button class="eye-btn" id="pwdEye" type="button" title="Mostra/nascondi">👁</button>
+          </div>
+          <button class="icon-btn highlight" id="unlockDatasetBtn" type="button">Sblocca</button>
         </div>
-        <div class="vault-status" id="stDataset">Dataset bloccato (cifrato AES-256 su GitHub).</div>
+        <div class="vault-status" id="stDataset">Dataset bloccato (cifrato AES-256).</div>
       </div>
 
-      <!-- Groq -->
+      <!-- Generic Slot 1 -->
       <div class="vault-card">
         <div class="vault-card-head">
-          <span class="vault-card-title" style="color:var(--c0)">1. Groq (Open-Weight Free Tier — Colonna 1)</span>
-          <a class="vault-link" href="https://console.groq.com/keys" target="_blank" rel="noopener">Ottieni chiave gratuita ↗</a>
+          <span class="vault-card-title"><span style="color:var(--c0)">●</span> Chiave API #1 <span style="font-weight:500;color:var(--muted)">(Colonna 1 · Default per tutte)</span></span>
+          <span class="badge" id="slotProv0">Nessuna chiave</span>
         </div>
         <div class="field-row">
-          <input id="vGroqKey" type="password" class="mono" placeholder="gsk_...">
-          <input id="vGroqModel" class="mono" placeholder="Auto (es. qwen/qwen3-32b)" style="max-width:200px">
-          <button class="icon-btn" id="testGroqBtn">Verifica</button>
-        </div>
-        <div class="vault-status" id="stGroq">Opzionale se usi solo Anthropic o OpenAI.</div>
-      </div>
-
-      <!-- Anthropic -->
-      <div class="vault-card">
-        <div class="vault-card-head">
-          <span class="vault-card-title" style="color:var(--c1)">2. Anthropic Claude (Colonne 2 & 3)</span>
-          <a class="vault-link" href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">Console Anthropic ↗</a>
-        </div>
-        <div class="field-row">
-          <input id="vAnthropicKey" type="password" class="mono" placeholder="sk-ant-...">
-          <select id="vAnthropicPreset" style="max-width:210px">
-            <option value="sonnet_smart">Sonnet + Haiku (~2¢)</option>
-            <option value="haiku_eco">Haiku Eco (~0.2¢)</option>
-            <option value="opus_pro">Opus Pro (~6¢)</option>
-            <option value="fable_max">Fable Max (~15-30¢)</option>
+          <div class="key-input-wrap">
+            <input id="slotKey0" type="password" class="mono" placeholder="Incolla una chiave API qualsiasi (sk-..., sk-ant-..., gsk_..., AIza..., sk-or-...)...">
+            <button class="eye-btn" id="slotEye0" type="button" title="Mostra/nascondi">👁</button>
+          </div>
+          <select class="model-select mono" id="slotModel0" title="Modello (clicca Verifica per caricare la lista)">
+            <option value="">Modello: Auto</option>
           </select>
-          <button class="icon-btn" id="testAnthropicBtn">Verifica</button>
+          <button class="icon-btn" id="slotTest0" type="button">Verifica</button>
         </div>
-        <div class="vault-status" id="stAnthropic">Supporta chiamate dirette dal browser via header ufficiale Anthropic.</div>
+        <div class="vault-status" id="slotSt0">Incolla una chiave qualsiasi: il provider viene rilevato in automatico.</div>
       </div>
 
-      <!-- OpenAI -->
+      <!-- Generic Slot 2 -->
       <div class="vault-card">
         <div class="vault-card-head">
-          <span class="vault-card-title" style="color:var(--c2)">3. OpenAI (Alternativa Colonne 2 & 3)</span>
-          <a class="vault-link" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">Platform OpenAI ↗</a>
+          <span class="vault-card-title"><span style="color:var(--c1)">●</span> Chiave API #2 <span style="font-weight:500;color:var(--muted)">(Opzionale · Colonna 2 Ver. A)</span></span>
+          <span class="badge" id="slotProv1">Eredita da #1</span>
         </div>
         <div class="field-row">
-          <input id="vOpenaiKey" type="password" class="mono" placeholder="sk-proj-...">
-          <input id="vOpenaiModel" class="mono" value="gpt-4o-mini" placeholder="gpt-4o-mini / gpt-4o" style="max-width:190px">
-          <button class="icon-btn" id="testOpenaiBtn">Verifica</button>
+          <div class="key-input-wrap">
+            <input id="slotKey1" type="password" class="mono" placeholder="Opzionale: lascia vuoto per usare Chiave #1, oppure incolla un'altra chiave...">
+            <button class="eye-btn" id="slotEye1" type="button" title="Mostra/nascondi">👁</button>
+          </div>
+          <select class="model-select mono" id="slotModel1" title="Modello">
+            <option value="">Modello: Auto</option>
+          </select>
+          <button class="icon-btn" id="slotTest1" type="button">Verifica</button>
         </div>
-        <div class="vault-status" id="stOpenai">Compatibile con gpt-4o-mini, gpt-4o, gpt-4.1, gpt-5.</div>
+        <div class="vault-status" id="slotSt1">Opzionale: lascia vuoto per riusare Chiave #1.</div>
+      </div>
+
+      <!-- Generic Slot 3 -->
+      <div class="vault-card">
+        <div class="vault-card-head">
+          <span class="vault-card-title"><span style="color:var(--c2)">●</span> Chiave API #3 <span style="font-weight:500;color:var(--muted)">(Opzionale · Colonna 3 Ver. B)</span></span>
+          <span class="badge" id="slotProv2">Eredita da #2</span>
+        </div>
+        <div class="field-row">
+          <div class="key-input-wrap">
+            <input id="slotKey2" type="password" class="mono" placeholder="Opzionale: lascia vuoto per usare Chiave #2 o #1...">
+            <button class="eye-btn" id="slotEye2" type="button" title="Mostra/nascondi">👁</button>
+          </div>
+          <select class="model-select mono" id="slotModel2" title="Modello">
+            <option value="">Modello: Auto</option>
+          </select>
+          <button class="icon-btn" id="slotTest2" type="button">Verifica</button>
+        </div>
+        <div class="vault-status" id="slotSt2">Opzionale: lascia vuoto per riusare la chiave precedente.</div>
       </div>
     </div>
 
     <div class="vault-opts">
-      <div class="field-row" style="margin-bottom:4px">
-        <span style="font-weight:600">Provider preferito per Colonne 2 & 3:</span>
-        <select id="vFrontierProvider" style="max-width:220px">
-          <option value="anthropic">Anthropic (Claude)</option>
-          <option value="openai">OpenAI (GPT)</option>
-        </select>
-      </div>
-      <label><input type="checkbox" id="vPersist" checked> Ricorda le chiavi su questo browser (localStorage) per le prossime visite</label>
-      <label><input type="checkbox" id="vSingleMode" checked> Se inserisco un solo provider, eseguilo su tutte e 3 le colonne</label>
+      <label><input type="checkbox" id="vPersist" checked> Ricorda password e chiavi su questo browser (localStorage) per le visite successive</label>
     </div>
 
     <div class="modal-actions">
-      <button class="icon-btn danger" id="clearVaultBtn">🗑 Rimuovi tutte le chiavi</button>
-      <div class="modal-actions-right">
-        <button class="btn-primary" id="saveVaultBtn" style="padding:10px 18px;font-size:.85rem">Salva e Chiudi</button>
-      </div>
+      <button class="icon-btn danger" id="clearVaultBtn" type="button">🗑 Rimuovi tutto</button>
+      <button class="btn-primary" id="saveVaultBtn" type="button" style="padding:10px 20px;font-size:.86rem">Salva e Chiudi</button>
     </div>
   </div>
 </div>
@@ -228,20 +227,35 @@
   <div class="modal">
     <div class="modal-head">
       <div>
-        <h3>📂 Caricamento Dataset Completo BDA (Opzionale)</h3>
+        <h3>📂 Caricamento Dataset Locale (Opzionale)</h3>
         <p class="sub-p">
-          Di default la pagina usa il catalogo pubblico integrato in <code>data/</code>.
-          Quando recuperi i file completi (2.644 alimenti / 4.373 ricette), puoi sostituirli nella cartella <code>data/</code>
-          oppure caricarli qui in memoria locale senza esporli su GitHub.
+          Di default l'app decifra <code>data/ketonet_vault.enc</code> in RAM. Qui puoi opzionalmente caricare file JSON alternativi solo nella memoria locale del browser.
         </p>
       </div>
-      <button class="icon-btn" id="closeDataBtn">✕</button>
+      <button class="icon-btn sm" id="closeDataBtn">✕</button>
     </div>
     <div class="file-drop">
-      <p>Seleziona insieme <code>master_catalogo_alimenti.json</code>, <code>master_ricettario_e_pasti.json</code> e <code>master_setup_profili.json</code>:</p>
+      <p>Seleziona <code>master_catalogo_alimenti.json</code> (ed eventualmente ricettario e profili):</p>
       <input type="file" id="localJsonInput" accept=".json" multiple>
     </div>
-    <div class="vault-status" id="dataStatus">I file vengono letti esclusivamente nella RAM del browser.</div>
+    <div class="vault-status" id="dataStatus">I file non vengono mai caricati su alcun server esterno.</div>
+  </div>
+</div>
+
+<!-- DRAWER: SESSION HISTORY -->
+<div class="drawer-bg" id="historyDrawer">
+  <div class="drawer">
+    <div class="modal-head" style="margin-bottom:4px">
+      <div>
+        <h3>🕘 Cronologia Prove</h3>
+        <p class="sub-p">Clicca una prova passata per riaprire il confronto a 3 vie.</p>
+      </div>
+      <button class="icon-btn sm" id="closeHistoryBtn">✕</button>
+    </div>
+    <div class="hist-list" id="histList"></div>
+    <div class="modal-actions" style="padding-top:10px;border-top:1px solid var(--border)">
+      <button class="icon-btn danger sm" id="clearHistoryBtn" type="button">🗑 Svuota cronologia</button>
+    </div>
   </div>
 </div>
 

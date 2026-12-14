@@ -1,13 +1,14 @@
 /**
- * Ketonet AI — 3-Way Neuro-Symbolic Comparison Orchestrator
- * Column 1: Baseline Open-Weight (Groq v5 PRO)
- * Column 2: Frontier Ver. A (GLUT-1 Clinical Reasoning on Certified BDA Catalog)
- * Column 3: Frontier Ver. B (Open-Domain Free Choice + HiGHS + Audit GIGO vs BDA)
+ * Ketonet AI — 3-Way Neuro-Symbolic Orchestrator (Vendor-Agnostic Slots)
+ * Column 1 (Slot 1): Baseline v5 PRO on Certified BDA
+ * Column 2 (Slot 2 -> fallback Slot 1): Clinical GLUT-1 Reasoning on Certified BDA
+ * Column 3 (Slot 3 -> fallback Slot 2/1): Open-Domain Free Choice + HiGHS + Audit GIGO vs BDA
  */
 
 import { ADULT_PROFILE, HARD_CLINICAL_BAN, computeDynamicTarget } from "./kb.js";
 import { SharedSolver, Layer3Verifier } from "./solver.js";
-import { ANTHROPIC_PRESETS, callLLM, pickBestGroqModel, resolveAnthropicModel } from "./llm.js";
+import { callLLM, pickDefaultModel } from "./llm.js";
+import { detectProviderFromKey, providerDisplayName, resolveSlotForColumn } from "./vault.js";
 
 const NLU_SCHEMA = {
   type: "object",
@@ -65,52 +66,19 @@ export class ThreeWayHub {
     this.verifier = new Layer3Verifier();
   }
 
-  async _resolveStageConfig(role, vault) {
-    // role = "baseline" | "frontier"
-    if (role === "baseline") {
-      if (vault.groqKey) {
-        const m = await pickBestGroqModel(vault.groqKey, vault.groqModel);
-        return { provider: "groq", apiKey: vault.groqKey, nlu: m, chef: m, writer: m, label: m };
-      }
-      if (!vault.singleProviderMode) return null;
-      // Fallback to whichever frontier key is present if singleProviderMode is enabled
-      return this._resolveStageConfig("frontier", vault);
-    }
-
-    // Frontier role
-    const pref = vault.frontierProvider;
-    if (pref === "anthropic" && vault.anthropicKey) {
-      const p = ANTHROPIC_PRESETS[vault.anthropicPreset] || ANTHROPIC_PRESETS.sonnet_smart;
-      const [nlu, chef, writer] = await Promise.all([
-        resolveAnthropicModel(vault.anthropicKey, p.nlu),
-        resolveAnthropicModel(vault.anthropicKey, p.chef),
-        resolveAnthropicModel(vault.anthropicKey, p.writer),
-      ]);
-      return { provider: "anthropic", apiKey: vault.anthropicKey, nlu, chef, writer, label: p.label };
-    }
-    if (pref === "openai" && vault.openaiKey) {
-      const m = vault.openaiModel || "gpt-4o-mini";
-      return { provider: "openai", apiKey: vault.openaiKey, nlu: m, chef: m, writer: m, label: `OpenAI ${m}` };
-    }
-    // Auto-fallback to the other frontier provider if configured
-    if (vault.anthropicKey) {
-      const p = ANTHROPIC_PRESETS[vault.anthropicPreset] || ANTHROPIC_PRESETS.sonnet_smart;
-      const [nlu, chef, writer] = await Promise.all([
-        resolveAnthropicModel(vault.anthropicKey, p.nlu),
-        resolveAnthropicModel(vault.anthropicKey, p.chef),
-        resolveAnthropicModel(vault.anthropicKey, p.writer),
-      ]);
-      return { provider: "anthropic", apiKey: vault.anthropicKey, nlu, chef, writer, label: p.label };
-    }
-    if (vault.openaiKey) {
-      const m = vault.openaiModel || "gpt-4o-mini";
-      return { provider: "openai", apiKey: vault.openaiKey, nlu: m, chef: m, writer: m, label: `OpenAI ${m}` };
-    }
-    if (vault.singleProviderMode && vault.groqKey) {
-      const m = await pickBestGroqModel(vault.groqKey, vault.groqModel);
-      return { provider: "groq", apiKey: vault.groqKey, nlu: m, chef: m, writer: m, label: `Groq ${m}` };
-    }
-    return null;
+  async _resolveColConfig(colIndex, vault) {
+    const slot = resolveSlotForColumn(vault, colIndex);
+    if (!slot || !slot.key) return null;
+    const provider = slot.provider || detectProviderFromKey(slot.key);
+    const model = await pickDefaultModel(provider, slot.key, slot.model);
+    return {
+      provider,
+      apiKey: slot.key,
+      nlu: model,
+      chef: model,
+      writer: model,
+      label: `${providerDisplayName(provider)} · ${model}`,
+    };
   }
 
   async _parseNlu(cfg, rawQ, adulto, senzaLattosio, clinicalSmart, tel) {
@@ -169,14 +137,14 @@ export class ThreeWayHub {
     return { proc: txt, l3: "WARNING" };
   }
 
-  async runBaseline(rawQ, adulto, ratio, senzaLattosio, vault) {
+  async runCol0Baseline(rawQ, adulto, ratio, senzaLattosio, vault) {
     const t0 = performance.now();
-    const cfg = await this._resolveStageConfig("baseline", vault);
+    const cfg = await this._resolveColConfig(0, vault);
     if (!cfg) {
       return {
-        engine: "groq_v5", title: "1. Baseline Open-Weight (v5 PRO)", subtitle: "Proxy On-Premise RTX 4090",
+        engine: "col_baseline", title: "1. Baseline (v5 PRO)", subtitle: "Dispensa compatta BDA · Proxy On-Premise",
         model: "Non configurata", status: "SKIPPED",
-        message: "Inserisci una chiave Groq gratuita in 🔑 API Keys per attivare la Baseline Open-Weight.",
+        message: "Inserisci almeno una chiave API in 🔐 Accesso & Chiavi.",
         latency_s: 0, cost_usd: 0,
       };
     }
@@ -185,7 +153,7 @@ export class ThreeWayHub {
       const nlu = await this._parseNlu(cfg, rawQ, adulto, senzaLattosio, false, tel);
       if (nlu.non_commestibile) {
         return {
-          engine: "groq_v5", title: "1. Baseline Open-Weight (v5 PRO)", subtitle: "Proxy On-Premise RTX 4090",
+          engine: "col_baseline", title: "1. Baseline (v5 PRO)", subtitle: "Dispensa compatta BDA · Proxy On-Premise",
           model: cfg.label, status: "BLOCKED_SAFE",
           message: "Blocco Sicurezza SaMD: richiesta non commestibile o alcolica.",
           latency_s: Math.round((performance.now() - t0) / 10) / 100, cost_usd: Math.round(tel.costUsd * 1e5) / 1e5,
@@ -244,7 +212,7 @@ export class ThreeWayHub {
 
       if (!sol || !sol.ok) {
         return {
-          engine: "groq_v5", title: "1. Baseline Open-Weight (v5 PRO)", subtitle: "Proxy On-Premise RTX 4090",
+          engine: "col_baseline", title: "1. Baseline (v5 PRO)", subtitle: "Dispensa compatta BDA · Proxy On-Premise",
           model: cfg.label, status: "FAILED", message: sol?.reason || "Combinazione non risolvibile.",
           latency_s: Math.round((performance.now() - t0) / 10) / 100, cost_usd: Math.round(tel.costUsd * 1e5) / 1e5,
         };
@@ -252,7 +220,7 @@ export class ThreeWayHub {
       const { proc, l3 } = await this._writeVerified(cfg, concetto, sol.ingredienti, tel);
       const orig = this.kb.evaluateJaccard(sol.ingredienti);
       return {
-        engine: "groq_v5", title: "1. Baseline Open-Weight (v5 PRO)", subtitle: "Proxy On-Premise RTX 4090",
+        engine: "col_baseline", title: "1. Baseline (v5 PRO)", subtitle: "Dispensa compatta BDA · Proxy On-Premise",
         model: cfg.label, status: "OPTIMAL", attempts: attDone, fallback: fb,
         solver_ms: sol.ms, solver_backend: sol.backend, target, notes: rag.notes,
         macro: sol.macro, ingredienti: sol.ingredienti, procedure: proc, layer3: l3,
@@ -261,21 +229,21 @@ export class ThreeWayHub {
       };
     } catch (e) {
       return {
-        engine: "groq_v5", title: "1. Baseline Open-Weight (v5 PRO)", subtitle: "Proxy On-Premise RTX 4090",
+        engine: "col_baseline", title: "1. Baseline (v5 PRO)", subtitle: "Dispensa compatta BDA · Proxy On-Premise",
         model: cfg.label, status: "ERROR", message: String(e.message || e).slice(0, 240),
         latency_s: Math.round((performance.now() - t0) / 10) / 100, cost_usd: Math.round(tel.costUsd * 1e5) / 1e5,
       };
     }
   }
 
-  async runFrontierClosed(rawQ, adulto, ratio, senzaLattosio, vault) {
+  async runCol1Closed(rawQ, adulto, ratio, senzaLattosio, vault) {
     const t0 = performance.now();
-    const cfg = await this._resolveStageConfig("frontier", vault);
+    const cfg = await this._resolveColConfig(1, vault);
     if (!cfg) {
       return {
-        engine: "paid_closed", title: "2. Frontier Ver. A (GLUT-1 su BDA)", subtitle: "Catalogo BDA · Ragionamento Clinico AI",
+        engine: "col_closed_bda", title: "2. Ver. A (GLUT-1 su BDA)", subtitle: "Catalogo BDA · Ragionamento Clinico AI",
         model: "Non configurata", status: "SKIPPED",
-        message: "Inserisci una chiave Anthropic o OpenAI in 🔑 API Keys per eseguire la Versione A.",
+        message: "Inserisci una chiave API in 🔐 Accesso & Chiavi.",
         latency_s: 0, cost_usd: 0,
       };
     }
@@ -284,7 +252,7 @@ export class ThreeWayHub {
       const nlu = await this._parseNlu(cfg, rawQ, adulto, senzaLattosio, true, tel);
       if (nlu.non_commestibile) {
         return {
-          engine: "paid_closed", title: "2. Frontier Ver. A (GLUT-1 su BDA)", subtitle: "Catalogo BDA · Ragionamento Clinico AI",
+          engine: "col_closed_bda", title: "2. Ver. A (GLUT-1 su BDA)", subtitle: "Catalogo BDA · Ragionamento Clinico AI",
           model: cfg.label, status: "BLOCKED_SAFE",
           message: "Blocco Sicurezza SaMD: richiesta non commestibile o alcolica.",
           latency_s: Math.round((performance.now() - t0) / 10) / 100, cost_usd: Math.round(tel.costUsd * 1e5) / 1e5,
@@ -354,7 +322,7 @@ export class ThreeWayHub {
 
       if (!sol || !sol.ok) {
         return {
-          engine: "paid_closed", title: "2. Frontier Ver. A (GLUT-1 su BDA)", subtitle: "Catalogo BDA · Ragionamento Clinico AI",
+          engine: "col_closed_bda", title: "2. Ver. A (GLUT-1 su BDA)", subtitle: "Catalogo BDA · Ragionamento Clinico AI",
           model: cfg.label, status: "FAILED", message: sol?.reason || "Errore solver",
           latency_s: Math.round((performance.now() - t0) / 10) / 100, cost_usd: Math.round(tel.costUsd * 1e5) / 1e5,
         };
@@ -364,7 +332,7 @@ export class ThreeWayHub {
       const allNotes = [...rag.notes];
       if (noteChef) allNotes.unshift(noteChef);
       return {
-        engine: "paid_closed", title: "2. Frontier Ver. A (GLUT-1 su BDA)", subtitle: "Catalogo BDA · Ragionamento Clinico AI",
+        engine: "col_closed_bda", title: "2. Ver. A (GLUT-1 su BDA)", subtitle: "Catalogo BDA · Ragionamento Clinico AI",
         model: cfg.label, status: "OPTIMAL", attempts: attDone, solver_ms: sol.ms, solver_backend: sol.backend,
         target, notes: allNotes, macro: sol.macro, ingredienti: sol.ingredienti, procedure: proc, layer3: l3,
         originality: `${orig.label} (Jaccard ${orig.pct}% vs '${orig.closest}')`,
@@ -372,21 +340,21 @@ export class ThreeWayHub {
       };
     } catch (e) {
       return {
-        engine: "paid_closed", title: "2. Frontier Ver. A (GLUT-1 su BDA)", subtitle: "Catalogo BDA · Ragionamento Clinico AI",
+        engine: "col_closed_bda", title: "2. Ver. A (GLUT-1 su BDA)", subtitle: "Catalogo BDA · Ragionamento Clinico AI",
         model: cfg.label, status: "ERROR", message: String(e.message || e).slice(0, 240),
         latency_s: Math.round((performance.now() - t0) / 10) / 100, cost_usd: Math.round(tel.costUsd * 1e5) / 1e5,
       };
     }
   }
 
-  async runFrontierOpen(rawQ, adulto, ratio, senzaLattosio, vault) {
+  async runCol2Open(rawQ, adulto, ratio, senzaLattosio, vault) {
     const t0 = performance.now();
-    const cfg = await this._resolveStageConfig("frontier", vault);
+    const cfg = await this._resolveColConfig(2, vault);
     if (!cfg) {
       return {
-        engine: "paid_open", title: "3. Frontier Ver. B (Open-Domain)", subtitle: "Scelta Libera AI · Audit GIGO vs BDA",
+        engine: "col_open_gigo", title: "3. Ver. B (Open-Domain)", subtitle: "Scelta Libera AI · Audit GIGO vs BDA",
         model: "Non configurata", status: "SKIPPED",
-        message: "Inserisci una chiave Anthropic o OpenAI in 🔑 API Keys per eseguire la Versione B + Audit GIGO.",
+        message: "Inserisci una chiave API in 🔐 Accesso & Chiavi.",
         latency_s: 0, cost_usd: 0,
       };
     }
@@ -395,7 +363,7 @@ export class ThreeWayHub {
       const nlu = await this._parseNlu(cfg, rawQ, adulto, senzaLattosio, true, tel);
       if (nlu.non_commestibile) {
         return {
-          engine: "paid_open", title: "3. Frontier Ver. B (Open-Domain)", subtitle: "Scelta Libera AI · Audit GIGO vs BDA",
+          engine: "col_open_gigo", title: "3. Ver. B (Open-Domain)", subtitle: "Scelta Libera AI · Audit GIGO vs BDA",
           model: cfg.label, status: "BLOCKED_SAFE",
           message: "Blocco Sicurezza SaMD: richiesta non commestibile o alcolica.",
           latency_s: Math.round((performance.now() - t0) / 10) / 100, cost_usd: Math.round(tel.costUsd * 1e5) / 1e5,
@@ -465,7 +433,7 @@ export class ThreeWayHub {
 
       if (!sol || !sol.ok) {
         return {
-          engine: "paid_open", title: "3. Frontier Ver. B (Open-Domain)", subtitle: "Scelta Libera AI · Audit GIGO vs BDA",
+          engine: "col_open_gigo", title: "3. Ver. B (Open-Domain)", subtitle: "Scelta Libera AI · Audit GIGO vs BDA",
           model: cfg.label, status: "FAILED", message: lastErr,
           latency_s: Math.round((performance.now() - t0) / 10) / 100, cost_usd: Math.round(tel.costUsd * 1e5) / 1e5,
         };
@@ -473,7 +441,7 @@ export class ThreeWayHub {
       const { proc, l3 } = await this._writeVerified(cfg, concetto, sol.ingredienti, tel);
       const gigo = this.kb.auditGigo(sol.ingredienti, sol.macro);
       return {
-        engine: "paid_open", title: "3. Frontier Ver. B (Open-Domain)", subtitle: "Scelta Libera AI · Audit GIGO vs BDA",
+        engine: "col_open_gigo", title: "3. Ver. B (Open-Domain)", subtitle: "Scelta Libera AI · Audit GIGO vs BDA",
         model: cfg.label, status: "OPTIMAL", attempts: attDone, solver_ms: sol.ms, solver_backend: sol.backend,
         target, notes: noteCl ? [noteCl] : [], macro: sol.macro, ingredienti: sol.ingredienti,
         procedure: proc, layer3: l3, gigo,
@@ -482,7 +450,7 @@ export class ThreeWayHub {
       };
     } catch (e) {
       return {
-        engine: "paid_open", title: "3. Frontier Ver. B (Open-Domain)", subtitle: "Scelta Libera AI · Audit GIGO vs BDA",
+        engine: "col_open_gigo", title: "3. Ver. B (Open-Domain)", subtitle: "Scelta Libera AI · Audit GIGO vs BDA",
         model: cfg.label, status: "ERROR", message: String(e.message || e).slice(0, 240),
         latency_s: Math.round((performance.now() - t0) / 10) / 100, cost_usd: Math.round(tel.costUsd * 1e5) / 1e5,
       };
@@ -492,9 +460,9 @@ export class ThreeWayHub {
   async runAll3(query, adulto, ratio, senzaLattosio, vault) {
     const t0 = performance.now();
     const results = await Promise.all([
-      this.runBaseline(query, adulto, ratio, senzaLattosio, vault),
-      this.runFrontierClosed(query, adulto, ratio, senzaLattosio, vault),
-      this.runFrontierOpen(query, adulto, ratio, senzaLattosio, vault),
+      this.runCol0Baseline(query, adulto, ratio, senzaLattosio, vault),
+      this.runCol1Closed(query, adulto, ratio, senzaLattosio, vault),
+      this.runCol2Open(query, adulto, ratio, senzaLattosio, vault),
     ]);
     const totalCost = Math.round(results.reduce((s, r) => s + (r.cost_usd || 0), 0) * 1e5) / 1e5;
     return {
@@ -502,7 +470,7 @@ export class ThreeWayHub {
       type: "compare",
       request_id: `req_${Date.now()}`,
       query,
-      settings: { adulto, ratio, senza_lattosio: senzaLattosio, frontierProvider: vault.frontierProvider },
+      settings: { adulto, ratio, senza_lattosio: senzaLattosio },
       wall_latency_s: Math.round((performance.now() - t0) / 10) / 100,
       total_cost_usd: totalCost,
       results,

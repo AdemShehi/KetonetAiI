@@ -1,37 +1,40 @@
 /**
- * Ketonet AI — Unified Browser LLM Adapter (Groq, Anthropic, OpenAI)
- * Direct HTTPS calls from user's browser using user's own API key (BYOK).
+ * Ketonet AI — Unified Browser LLM Adapter (Vendor-Agnostic)
+ * Supports Groq, Anthropic, OpenAI, Google Gemini (AI Studio), OpenRouter, and GitHub Models.
  */
 
-export const ANTHROPIC_PRESETS = {
-  sonnet_smart: { label: "Claude Sonnet + Haiku (~2¢)", nlu: "haiku", chef: "sonnet", writer: "sonnet" },
-  haiku_eco:    { label: "Claude Haiku Eco (~0.2¢)",    nlu: "haiku", chef: "haiku",  writer: "haiku" },
-  opus_pro:     { label: "Claude Opus Pro (~6¢)",       nlu: "haiku", chef: "opus",   writer: "sonnet" },
-  fable_max:    { label: "Claude Fable Max (~15-30¢)",  nlu: "haiku", chef: "fable",  writer: "sonnet" },
+const OPENAI_COMPAT_ENDPOINTS = {
+  groq:       "https://api.groq.com/openai/v1",
+  openai:     "https://api.openai.com/v1",
+  openrouter: "https://openrouter.ai/api/v1",
+  gemini:     "https://generativelanguage.googleapis.com/v1beta/openai",
+  github:     "https://models.github.ai/inference",
 };
 
 const PRICES_1M = {
-  // Anthropic approximate pricing ($/1M tok)
   fable:  { in: 8.00, out: 40.00 },
   opus:   { in: 4.00, out: 20.00 },
   sonnet: { in: 2.00, out: 10.00 },
   haiku:  { in: 0.10, out: 0.50 },
-  // OpenAI approximate pricing ($/1M tok)
-  "gpt-4o-mini": { in: 0.15, out: 0.60 },
-  "gpt-4.1-mini":{ in: 0.40, out: 1.60 },
-  "gpt-4.1-nano":{ in: 0.10, out: 0.40 },
-  "gpt-4o":      { in: 2.50, out: 10.00 },
-  "gpt-4.1":     { in: 2.00, out: 8.00 },
-  "gpt-5":       { in: 1.25, out: 10.00 },
-  "o3-mini":     { in: 1.10, out: 4.40 },
-  // Groq Free Tier
-  groq: { in: 0.0, out: 0.0 },
+  "gpt-4o-mini":  { in: 0.15, out: 0.60 },
+  "gpt-4.1-mini": { in: 0.40, out: 1.60 },
+  "gpt-4.1-nano": { in: 0.10, out: 0.40 },
+  "gpt-4o":       { in: 2.50, out: 10.00 },
+  "gpt-4.1":      { in: 2.00, out: 8.00 },
+  "gpt-5":        { in: 1.25, out: 10.00 },
+  "gpt-6":        { in: 0.10, out: 0.50 },
+  "gemini-2.5-flash": { in: 0.15, out: 0.60 },
+  "gemini-3":     { in: 0.75, out: 3.75 },
+  "hydrogen":     { in: 1.50, out: 7.50 },
+  "hy4":          { in: 0.834, out: 2.501 },
+  ":free":        { in: 0.0, out: 0.0 },
 };
 
 function estimateCost(provider, model, inTok, outTok) {
-  if (provider === "groq") return 0.0;
+  if (provider === "groq" || provider === "github") return 0.0;
   const ml = String(model || "").toLowerCase();
-  let rates = { in: 1.5, out: 6.0 };
+  if (ml.includes(":free")) return 0.0;
+  let rates = { in: 1.0, out: 4.0 };
   for (const [k, r] of Object.entries(PRICES_1M)) {
     if (ml.includes(k)) { rates = r; break; }
   }
@@ -49,7 +52,6 @@ export function extractValidJson(raw) {
       if (obj && typeof obj === "object" && !Array.isArray(obj)) return obj;
     } catch {}
   }
-  // Balanced brace scan
   for (const cand of [clean, cleanNt]) {
     const start = cand.indexOf("{");
     if (start === -1) continue;
@@ -79,22 +81,15 @@ export function extractValidJson(raw) {
   return null;
 }
 
-const modelCache = { groq: null, anthropic: null, openai: null };
+const modelCache = new Map();
 const anthropicNoDisableThinking = new Set();
 
 export async function listProviderModels(provider, apiKey) {
   if (!apiKey) throw new Error("Chiave API mancante.");
-  if (provider === "groq") {
-    const r = await fetch("https://api.groq.com/openai/v1/models", {
-      headers: { Authorization: `Bearer ${apiKey}` },
-    });
-    if (!r.ok) throw new Error(`Groq HTTP ${r.status}: ${await r.text()}`);
-    const d = await r.json();
-    const bad = ["whisper", "tts", "guard", "audio", "vision", "orpheus", "canopylabs", "playai", "safeguard"];
-    const ids = (d.data || []).map(m => m.id).filter(id => !bad.some(b => id.toLowerCase().includes(b)));
-    modelCache.groq = ids;
-    return ids;
-  }
+  const cacheKey = `${provider}:${apiKey.slice(0, 12)}`;
+  if (modelCache.has(cacheKey)) return modelCache.get(cacheKey);
+
+  let ids = [];
   if (provider === "anthropic") {
     const r = await fetch("https://api.anthropic.com/v1/models", {
       headers: {
@@ -105,48 +100,64 @@ export async function listProviderModels(provider, apiKey) {
     });
     if (!r.ok) throw new Error(`Anthropic HTTP ${r.status}: ${await r.text()}`);
     const d = await r.json();
-    const ids = (d.data || []).map(m => m.id);
-    modelCache.anthropic = ids;
-    return ids;
-  }
-  if (provider === "openai") {
-    const r = await fetch("https://api.openai.com/v1/models", {
+    ids = (d.data || []).map(m => m.id);
+  } else if (provider === "gemini") {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+    if (!r.ok) throw new Error(`Gemini HTTP ${r.status}: ${await r.text()}`);
+    const d = await r.json();
+    ids = (d.models || [])
+      .filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
+      .map(m => String(m.name || "").replace(/^models\//, ""))
+      .filter(id => /gemini/i.test(id) && !/embedding|imagen|veo|aqa/i.test(id));
+  } else if (provider === "openrouter") {
+    const r = await fetch("https://openrouter.ai/api/v1/models", {
       headers: { Authorization: `Bearer ${apiKey}` },
     });
-    if (!r.ok) throw new Error(`OpenAI HTTP ${r.status}: ${await r.text()}`);
+    if (!r.ok) throw new Error(`OpenRouter HTTP ${r.status}: ${await r.text()}`);
     const d = await r.json();
-    const ids = (d.data || []).map(m => m.id).filter(id => /^(gpt-|o[134])/.test(id)).sort().reverse();
-    modelCache.openai = ids;
-    return ids;
+    const all = (d.data || []).map(m => m.id);
+    const preferred = all.filter(id => /:free$|claude|gpt-|gemini|qwen|hy4/i.test(id));
+    ids = preferred.slice(0, 60);
+  } else if (provider === "github") {
+    ids = ["openai/gpt-4o-mini", "openai/gpt-4o", "meta/llama-3.3-70b-instruct", "mistral-ai/mistral-small-2503"];
+  } else {
+    const base = OPENAI_COMPAT_ENDPOINTS[provider] || OPENAI_COMPAT_ENDPOINTS.openai;
+    const r = await fetch(`${base}/models`, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    if (!r.ok) throw new Error(`${provider.toUpperCase()} HTTP ${r.status}: ${await r.text()}`);
+    const d = await r.json();
+    const bad = ["whisper", "tts", "guard", "audio", "vision", "orpheus", "canopylabs", "playai", "safeguard", "embedding", "dall-e", "moderation"];
+    ids = (d.data || []).map(m => m.id).filter(id => !bad.some(b => id.toLowerCase().includes(b)));
+    if (provider === "openai") {
+      ids = ids.filter(id => /^(gpt-|o[134])/.test(id)).sort().reverse();
+    }
   }
-  throw new Error(`Provider non supportato: ${provider}`);
+
+  modelCache.set(cacheKey, ids);
+  return ids;
 }
 
-export async function pickBestGroqModel(apiKey, preferred = "") {
+export async function pickDefaultModel(provider, apiKey, preferred = "") {
   if (preferred) return preferred;
-  let avail = modelCache.groq;
-  if (!avail) {
-    try { avail = await listProviderModels("groq", apiKey); }
-    catch { avail = ["llama-3.3-70b-versatile"]; }
-  }
-  const priority = [
-    "qwen/qwen3.8-27b", "qwen/qwen3-32b", "qwen-2.5-32b",
-    "llama-3.3-70b-versatile", "meta-llama/llama-4-scout-17b-16e-instruct",
-    "llama-3.1-8b-instant", "gemma2-9b-it",
-  ];
-  for (const p of priority) if (avail.includes(p)) return p;
-  return avail[0] || "llama-3.3-70b-versatile";
-}
+  let avail = [];
+  try { avail = await listProviderModels(provider, apiKey); } catch {}
 
-export async function resolveAnthropicModel(apiKey, hint) {
-  let avail = modelCache.anthropic;
-  if (!avail) {
-    try { avail = await listProviderModels("anthropic", apiKey); }
-    catch { avail = ["claude-sonnet-4-6", "claude-haiku-4-5-20251001"]; }
+  const priorities = {
+    groq: ["qwen/qwen3.8-27b", "qwen/qwen3-32b", "llama-3.3-70b-versatile", "meta-llama/llama-4-scout-17b-16e-instruct", "llama-3.1-8b-instant"],
+    anthropic: ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-sonnet-4-6", "claude-haiku-4-5-20251001"],
+    openai: ["gpt-4o-mini", "gpt-4.1-mini", "gpt-4o", "gpt-4.1"],
+    gemini: ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"],
+    openrouter: ["qwen/qwen3-32b:free", "meta-llama/llama-3.3-70b-instruct:free", "google/gemini-2.0-flash-exp:free"],
+    github: ["openai/gpt-4o-mini"],
+  };
+
+  const list = priorities[provider] || [];
+  for (const p of list) {
+    const match = avail.find(m => m === p || m.toLowerCase().includes(p.toLowerCase()));
+    if (match) return match;
   }
-  const hl = hint.toLowerCase();
-  const match = avail.find(m => m.toLowerCase().includes(hl));
-  return match || avail[0] || "claude-sonnet-4-6";
+  return avail[0] || list[0] || "gpt-4o-mini";
 }
 
 async function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
@@ -170,12 +181,7 @@ export async function callLLM({ provider, apiKey, model, system, messages, expec
     if (provider === "anthropic") {
       let useDisable = !anthropicNoDisableThinking.has(model) && !model.toLowerCase().includes("fable");
       for (let retry = 0; retry < 4; retry++) {
-        const payload = {
-          model,
-          max_tokens: maxTokens,
-          system: finalSystem,
-          messages: localMsgs,
-        };
+        const payload = { model, max_tokens: maxTokens, system: finalSystem, messages: localMsgs };
         if (useDisable) payload.thinking = { type: "disabled" };
 
         const r = await fetch("https://api.anthropic.com/v1/messages", {
@@ -214,10 +220,8 @@ export async function callLLM({ provider, apiKey, model, system, messages, expec
         break;
       }
     } else {
-      // OpenAI or Groq (OpenAI-compatible Chat Completions)
-      const url = provider === "groq"
-        ? "https://api.groq.com/openai/v1/chat/completions"
-        : "https://api.openai.com/v1/chat/completions";
+      const base = OPENAI_COMPAT_ENDPOINTS[provider] || OPENAI_COMPAT_ENDPOINTS.openai;
+      const url = `${base}/chat/completions`;
       const oaiMsgs = [{ role: "system", content: finalSystem }, ...localMsgs];
 
       for (let retry = 0; retry < 4; retry++) {
@@ -226,25 +230,26 @@ export async function callLLM({ provider, apiKey, model, system, messages, expec
           messages: oaiMsgs,
           temperature: expectJson ? 0.15 : 0.35,
         };
-        // Handle newer OpenAI reasoning models (o1/o3/gpt-5) max_completion_tokens
         if (provider === "openai" && /^(o[134]|gpt-5)/i.test(model)) {
           payload.max_completion_tokens = maxTokens;
           delete payload.temperature;
         } else {
           payload.max_tokens = Math.min(maxTokens, provider === "groq" ? 2048 : 4096);
         }
-        if (expectJson && provider === "openai") {
+        if (expectJson && (provider === "openai" || provider === "gemini")) {
           payload.response_format = { type: "json_object" };
         }
 
-        const r = await fetch(url, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(payload),
-        });
+        const headers = {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        };
+        if (provider === "openrouter") {
+          headers["HTTP-Referer"] = window.location.origin;
+          headers["X-Title"] = "Ketonet AI Benchmark";
+        }
+
+        const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(payload) });
         if (!r.ok) {
           const errTxt = await r.text();
           if (r.status === 429) {
