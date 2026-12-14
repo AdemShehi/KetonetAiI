@@ -10,7 +10,7 @@ const DEFAULT_SLOT = () => ({ key: "", model: "", provider: "" });
 const DEFAULT_VAULT = {
   persist: true,
   datasetPassword: "",
-  enabledEngines: [true, true, true], // [Baseline, BDA Clinico, Open + GIGO]
+  enabledEngines: [true, true, true],
   slots: [DEFAULT_SLOT(), DEFAULT_SLOT(), DEFAULT_SLOT()],
 };
 
@@ -20,10 +20,10 @@ export function detectProviderFromKey(rawKey) {
   if (k.startsWith("gsk_")) return "groq";
   if (k.startsWith("sk-ant-")) return "anthropic";
   if (k.startsWith("sk-or-")) return "openrouter";
-  if (k.startsWith("AIza")) return "gemini";
+  if (k.startsWith("AIza") || k.startsWith("AQ.")) return "gemini";
   if (k.startsWith("github_pat_") || k.startsWith("ghp_")) return "github";
   if (k.startsWith("sk-")) return "openai";
-if (k.startsWith("AIza") || k.startsWith("AQ.")) return "gemini";  return "openai";
+  return "openai";
 }
 
 export function providerDisplayName(prov) {
@@ -46,7 +46,7 @@ function normalizeVault(data, persist) {
     return {
       key,
       model: String(s.model || "").trim(),
-      provider: key ? (s.provider || detectProviderFromKey(key)) : "",
+      provider: key ? detectProviderFromKey(key) : "",
     };
   });
   let enabled = Array.isArray(data?.enabledEngines) && data.enabledEngines.length === 3
@@ -67,7 +67,6 @@ export function loadVault() {
     if (rawLocal) return normalizeVault(JSON.parse(rawLocal), true);
     const rawSession = sessionStorage.getItem(STORAGE_KEY);
     if (rawSession) return normalizeVault(JSON.parse(rawSession), false);
-    // Seamless migration from v2
     const v2Raw = localStorage.getItem("ketonet_byok_vault_v2") || sessionStorage.getItem("ketonet_byok_vault_v2");
     if (v2Raw) {
       const v2 = JSON.parse(v2Raw);
@@ -118,7 +117,7 @@ export function resolveSlotForColumn(vault, colIndex) {
 export function getActiveProviders(vault) {
   const set = new Set();
   for (const s of vault.slots) {
-    if (s.key) set.add(providerDisplayName(s.provider || detectProviderFromKey(s.key)));
+    if (s.key) set.add(providerDisplayName(detectProviderFromKey(s.key)));
   }
   return Array.from(set);
 }
