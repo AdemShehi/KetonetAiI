@@ -377,8 +377,7 @@ export class ThreeWayHub {
         + "REGOLE CRUCIALI:\n"
         + "1) NON calcolare i grammi finali a mente: ci pensa HiGHS! Fornisci ottimi ingredienti + stime accurate dei macro/100g a crudo (tabelle CREA/BDA).\n"
         + "2) Imposta min_g basso (5-10g) e max_g ampio (120-180g) così HiGHS converge al 1° tentativo.\n"
-        + "3) Includi SEMPRE un grasso puro (olio EVO/burro/maionese/panna/mascarpone). MAI vino, alcol, zucchero, pasta/riso/patate comuni.
-4) Imposta solo_crudo=true SOLO per cibi da servire crudi (avocado, maionese, lattuga, bresaola, rucola), MAI su carne, pesce o uova da cuocere.";
+        + "3) Includi SEMPRE un grasso puro (olio EVO/burro/maionese/panna/mascarpone). MAI vino, alcol, zucchero, pasta/riso/patate comuni.\n4) Imposta solo_crudo=true SOLO per cibi da servire crudi (avocado, maionese, lattuga, bresaola, rucola), MAI su carne, pesce o uova da cuocere.";
 
       const conv = [{
         role: "user",
