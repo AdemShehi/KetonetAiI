@@ -4,13 +4,13 @@
  * AES-256-GCM vault unlock, adaptive column grid, and local history/export.
  */
 
-import { ClinicalKnowledgeBase } from "./kb.js";
-import { ThreeWayHub } from "./engines.js";
+import { ClinicalKnowledgeBase } from "./kb.js?v=3.2";
+import { ThreeWayHub } from "./engines.js?v=3.2";
 import {
   loadVault, saveVault, clearVault, hasAnyKey,
   detectProviderFromKey, providerDisplayName, resolveSlotForColumn
-} from "./vault.js";
-import { listProviderModels } from "./llm.js";
+} from "./vault.js?v=3.2";
+import { listProviderModels } from "./llm.js?v=3.2";
 
 const LOG_STORAGE_KEY = "ketonet_3way_logs_v2";
 
@@ -598,16 +598,7 @@ function startMic() {
   rec.start();
 }
 
-async function bootstrap() {
-  initTheme();
-  if (vault.datasetPassword) {
-    try { await kb.loadEncryptedVault(vault.datasetPassword); }
-    catch (e) { console.warn("Auto-sblocco dataset non riuscito:", e.message); }
-  } else {
-    try { await kb.loadDefaultFromRepo(); } catch {}
-  }
-  updateUIState();
-
+function bindEvents() {
   document.getElementById("themeBtn").addEventListener("click", toggleTheme);
   document.getElementById("openVaultBtn").addEventListener("click", openVaultModal);
   document.getElementById("heroVaultBtn").addEventListener("click", openVaultModal);
@@ -677,4 +668,25 @@ async function bootstrap() {
   document.getElementById("historyDrawer").addEventListener("click", e => { if (e.target.id === "historyDrawer") closeHistoryDrawer(); });
 }
 
-bootstrap();
+async function bootstrap() {
+  try {
+    initTheme();
+    bindEvents();
+    updateUIState();
+  } catch (e) {
+    console.error("Init UI error:", e);
+  }
+  if (vault.datasetPassword) {
+    try { await kb.loadEncryptedVault(vault.datasetPassword); }
+    catch (e) { console.warn("Auto-sblocco dataset non riuscito:", e.message); }
+  } else {
+    try { await kb.loadDefaultFromRepo(); } catch {}
+  }
+  updateUIState();
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", bootstrap);
+} else {
+  bootstrap();
+}

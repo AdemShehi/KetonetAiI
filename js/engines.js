@@ -5,10 +5,10 @@
  * Column 3 (Slot 3 -> fallback Slot 2/1): Open-Domain Free Choice + HiGHS + Audit GIGO vs BDA
  */
 
-import { ADULT_PROFILE, HARD_CLINICAL_BAN, RAW_ONLY_KWS, computeDynamicTarget } from "./kb.js";
-import { SharedSolver, Layer3Verifier } from "./solver.js";
-import { callLLM, pickDefaultModel } from "./llm.js";
-import { detectProviderFromKey, providerDisplayName, resolveSlotForColumn } from "./vault.js";
+import { ADULT_PROFILE, HARD_CLINICAL_BAN, RAW_ONLY_KWS, computeDynamicTarget } from "./kb.js?v=3.2";
+import { SharedSolver, Layer3Verifier } from "./solver.js?v=3.2";
+import { callLLM, pickDefaultModel } from "./llm.js?v=3.2";
+import { detectProviderFromKey, providerDisplayName, resolveSlotForColumn } from "./vault.js?v=3.2";
 
 const NLU_SCHEMA = {
   type: "object",
@@ -144,7 +144,7 @@ export class ThreeWayHub {
       return {
         engine: "col_baseline", title: "Baseline v5 PRO", subtitle: "Catalogo BDA compatto · Proxy On-Premise",
         model: "Non configurata", status: "SKIPPED",
-        message: "Inserisci almeno una chiave API in 🔐 Accesso & Chiavi.",
+        message: "Inserisci almeno una chiave API in Accesso e chiavi API.",
         latency_s: 0, cost_usd: 0,
       };
     }
@@ -243,7 +243,7 @@ export class ThreeWayHub {
       return {
         engine: "col_closed_bda", title: "BDA Clinico (Ver. A)", subtitle: "Catalogo certificato BDA · Jaccard",
         model: "Non configurata", status: "SKIPPED",
-        message: "Inserisci una chiave API in 🔐 Accesso & Chiavi.",
+        message: "Inserisci una chiave API in Accesso e chiavi API.",
         latency_s: 0, cost_usd: 0,
       };
     }
@@ -354,7 +354,7 @@ export class ThreeWayHub {
       return {
         engine: "col_open_gigo", title: "Open-Domain (Ver. B)", subtitle: "Ingredienti liberi · Audit GIGO vs BDA",
         model: "Non configurata", status: "SKIPPED",
-        message: "Inserisci una chiave API in 🔐 Accesso & Chiavi.",
+        message: "Inserisci una chiave API in Accesso e chiavi API.",
         latency_s: 0, cost_usd: 0,
       };
     }
