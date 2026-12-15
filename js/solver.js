@@ -365,7 +365,7 @@ export class SharedSolver {
     const unitG = [], integrality = [], bounds = [];
     for (const it of items) {
       const nm = it.nome.toUpperCase();
-      const isEgg = Boolean(it.is_discrete_egg) || (nm.includes("UOVA") && nm.includes("GALLINA") && nm.includes("INTERE"));
+      const isEgg = Boolean(it.is_discrete_egg) || ((nm.includes("UOVA") || nm.includes("UOVO")) && nm.includes("GALLINA") && (nm.includes("INTERE") || nm.includes("INTERO")));
       const ep = 55.0 * it.proteine_100g / 100.0;
       if (isEgg && ep <= mp * 0.92) {
         unitG.push(55.0);
@@ -380,7 +380,8 @@ export class SharedSolver {
           else if (["RISO ZEN", "SHIRATAKI", "RIGATAKI"].some(k => nm.includes(k))) { lb = 45.0; ub = 150.0; }
           else if (["BURRO", "OLIO", "MAIONESE"].some(k => nm.includes(k))) { lb = 3.0; ub = tk >= 450 ? 55.0 : 40.0; }
           else if (["PANNA", "MASCARPONE"].some(k => nm.includes(k))) { lb = 8.0; ub = 75.0; }
-          else if (["AGLIO", "CIPOLLA", "LIMONE", "SCORZA", "PREZZEMOLO", "BASILICO"].some(k => nm.includes(k))) { lb = 2.0; ub = 25.0; }
+          else if (["ERBA CIPOLLINA", "ROSMARINO", "SALVIA", "TIMO", "ORIGANO", "MENTA", "ZENZERO", "AGLIO", "SCALOGNO", "LIMONE", "SCORZA", "PREZZEMOLO", "BASILICO"].some(k => nm.includes(k))) { lb = 2.0; ub = 20.0; }
+          else if (nm.includes("CIPOLLA") || nm.includes("CIPOLLE")) { lb = 3.0; ub = 60.0; }
         }
         bounds.push([lb, Math.max(ub, lb + 5.0)]);
       }
@@ -464,13 +465,14 @@ const FOOD_WATCHLIST = {
   prosciutto: ["PROSCIUTTO"], noci: ["NOCI"], mandorle: ["MANDORL"], nocciole: ["NOCCIOL"],
   cacao: ["CACAO"], cioccolato: ["CIOCCOLAT"], fragole: ["FRAGOL"], banana: ["BANANA"],
   miele: ["MIELE"], zucchero: ["ZUCCHERO"], farina: ["FARINA"], pesto: ["PESTO"],
-  olive: ["OLIVE"], vino: ["VINO"], birra: ["BIRRA"], liquore: ["LIQUOR"]
+  olive: ["OLIVE"], vino: ["VINO"], birra: ["BIRRA"], liquore: ["LIQUOR"], rum: ["RUM"]
 };
 
 export class Layer3Verifier {
   verify(text, ings) {
     const issues = [];
-    const tl = String(text || "").toLowerCase();
+    const tl = String(text || "").trim().toLowerCase();
+    if (!tl || tl.length < 30) return { ok: false, issues: ["Procedimento mancante o troncato."] };
     const cb = ings.map(i => i.nome.toUpperCase()).join(" ");
     const leaked = [];
     for (const [w, stems] of Object.entries(FOOD_WATCHLIST)) {

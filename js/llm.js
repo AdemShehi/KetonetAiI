@@ -1,6 +1,7 @@
 /**
- * Ketonet AI — Unified Browser LLM Adapter (Vendor-Agnostic)
- * Supports Groq, Anthropic, OpenAI, Google Gemini (AI Studio), OpenRouter, and GitHub Models.
+ * Ketonet AI v3.1 — Unified Browser LLM Adapter (Vendor-Agnostic)
+ * Fixes: explicit error on rate-limit/503 exhaustion (no silent empty procedures),
+ * Gemini TTS/audio/image exclusion, exact-match model priority, Groq fast default.
  */
 
 const OPENAI_COMPAT_ENDPOINTS = {
@@ -108,7 +109,7 @@ export async function listProviderModels(provider, apiKey) {
     ids = (d.models || [])
       .filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
       .map(m => String(m.name || "").replace(/^models\//, ""))
-      .filter(id => /gemini/i.test(id) && !/embedding|imagen|veo|aqa/i.test(id));
+      .filter(id => /gemini/i.test(id) && !/embedding|imagen|veo|aqa|tts|audio|image|live|robotics|computer-use/i.test(id));
   } else if (provider === "openrouter") {
     const r = await fetch("https://openrouter.ai/api/v1/models", {
       headers: { Authorization: `Bearer ${apiKey}` },
@@ -144,17 +145,21 @@ export async function pickDefaultModel(provider, apiKey, preferred = "") {
   try { avail = await listProviderModels(provider, apiKey); } catch {}
 
   const priorities = {
-    groq: ["qwen/qwen3.8-27b", "qwen/qwen3-32b", "llama-3.3-70b-versatile", "meta-llama/llama-4-scout-17b-16e-instruct", "llama-3.1-8b-instant"],
+    groq: ["llama-3.3-70b-versatile", "meta-llama/llama-4-scout-17b-16e-instruct", "qwen/qwen3.8-27b", "qwen/qwen3-32b", "llama-3.1-8b-instant"],
     anthropic: ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-sonnet-4-6", "claude-haiku-4-5-20251001"],
     openai: ["gpt-4o-mini", "gpt-4.1-mini", "gpt-4o", "gpt-4.1"],
-    gemini: ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"],
+    gemini: ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-2.5-flash", "gemini-2.0-flash"],
     openrouter: ["qwen/qwen3-32b:free", "meta-llama/llama-3.3-70b-instruct:free", "google/gemini-2.0-flash-exp:free"],
     github: ["openai/gpt-4o-mini"],
   };
 
   const list = priorities[provider] || [];
   for (const p of list) {
-    const match = avail.find(m => m === p || m.toLowerCase().includes(p.toLowerCase()));
+    const exact = avail.find(m => m.toLowerCase() === p.toLowerCase());
+    if (exact) return exact;
+  }
+  for (const p of list) {
+    const match = avail.find(m => m.toLowerCase().includes(p.toLowerCase()));
     if (match) return match;
   }
   return avail[0] || list[0] || "gpt-4o-mini";
@@ -178,9 +183,12 @@ export async function callLLM({ provider, apiKey, model, system, messages, expec
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     let txt = "";
+    let gotResponse = false;
+    let lastHttpErr = "";
+
     if (provider === "anthropic") {
       let useDisable = !anthropicNoDisableThinking.has(model) && !model.toLowerCase().includes("fable");
-      for (let retry = 0; retry < 4; retry++) {
+      for (let retry = 0; retry < 3; retry++) {
         const payload = { model, max_tokens: maxTokens, system: finalSystem, messages: localMsgs };
         if (useDisable) payload.thinking = { type: "disabled" };
 
@@ -196,16 +204,17 @@ export async function callLLM({ provider, apiKey, model, system, messages, expec
         });
         if (!r.ok) {
           const errTxt = await r.text();
+          lastHttpErr = `Anthropic ${r.status}: ${errTxt.slice(0, 220)}`;
           if (useDisable && (r.status === 400 || errTxt.toLowerCase().includes("thinking"))) {
             anthropicNoDisableThinking.add(model);
             useDisable = false;
             continue;
           }
-          if (r.status === 429 || r.status === 529) {
-            await sleep(3000 * (retry + 1));
+          if (r.status === 429 || r.status === 529 || r.status === 503) {
+            await sleep(2500 * (retry + 1));
             continue;
           }
-          throw new Error(`Anthropic ${r.status}: ${errTxt.slice(0, 220)}`);
+          throw new Error(lastHttpErr);
         }
         const d = await r.json();
         const inTok = Number(d.usage?.input_tokens || 0);
@@ -217,6 +226,7 @@ export async function callLLM({ provider, apiKey, model, system, messages, expec
           telemetry.costUsd += estimateCost("anthropic", model, inTok, outTok);
         }
         txt = (d.content || []).filter(b => b.type === "text").map(b => b.text).join("").trim();
+        gotResponse = true;
         break;
       }
     } else {
@@ -224,7 +234,7 @@ export async function callLLM({ provider, apiKey, model, system, messages, expec
       const url = `${base}/chat/completions`;
       const oaiMsgs = [{ role: "system", content: finalSystem }, ...localMsgs];
 
-      for (let retry = 0; retry < 4; retry++) {
+      for (let retry = 0; retry < 3; retry++) {
         const payload = {
           model,
           messages: oaiMsgs,
@@ -234,7 +244,7 @@ export async function callLLM({ provider, apiKey, model, system, messages, expec
           payload.max_completion_tokens = maxTokens;
           delete payload.temperature;
         } else {
-          payload.max_tokens = Math.min(maxTokens, provider === "groq" ? 2048 : 4096);
+          payload.max_tokens = Math.min(maxTokens, provider === "groq" ? 3072 : 4096);
         }
         if (expectJson && (provider === "openai" || provider === "gemini")) {
           payload.response_format = { type: "json_object" };
@@ -252,11 +262,12 @@ export async function callLLM({ provider, apiKey, model, system, messages, expec
         const r = await fetch(url, { method: "POST", headers, body: JSON.stringify(payload) });
         if (!r.ok) {
           const errTxt = await r.text();
-          if (r.status === 429) {
-            await sleep(4000 * (retry + 1));
+          lastHttpErr = `${provider.toUpperCase()} ${r.status}: ${errTxt.slice(0, 220)}`;
+          if (r.status === 429 || r.status === 503) {
+            await sleep(3000 * (retry + 1));
             continue;
           }
-          throw new Error(`${provider.toUpperCase()} ${r.status}: ${errTxt.slice(0, 220)}`);
+          throw new Error(lastHttpErr);
         }
         const d = await r.json();
         const inTok = Number(d.usage?.prompt_tokens || 0);
@@ -267,12 +278,25 @@ export async function callLLM({ provider, apiKey, model, system, messages, expec
           telemetry.outTok += outTok;
           telemetry.costUsd += estimateCost(provider, model, inTok, outTok);
         }
-        txt = String(d.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+        const rawContent = String(d.choices?.[0]?.message?.content || "");
+        txt = rawContent.replace(/<think>[\s\S]*?<\/think>/g, "").replace(/<think>[\s\S]*/g, "").trim();
+        gotResponse = true;
         break;
       }
     }
 
-    if (!expectJson) return txt.replace(/\*\*/g, "").trim();
+    if (!gotResponse) {
+      throw new Error(lastHttpErr || `${provider.toUpperCase()}: rate-limit o servizio temporaneamente non disponibile.`);
+    }
+
+    if (!expectJson) {
+      const cleaned = txt.replace(/\*\*/g, "").trim();
+      if (!cleaned) {
+        throw new Error(`${provider.toUpperCase()}: risposta testuale vuota (possibile troncamento thinking su ${model}).`);
+      }
+      return cleaned;
+    }
+
     const parsed = extractValidJson(txt);
     if (parsed) return parsed;
     localMsgs.push({ role: "assistant", content: txt || "{}" });

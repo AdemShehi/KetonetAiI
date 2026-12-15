@@ -1,6 +1,7 @@
 /**
- * Ketonet AI — Clinical Knowledge Base, BM25Okapi Retriever, Jaccard Auditor & Audit GIGO
- * Fully compatible with both the built-in 68-food BDA catalog and the full 2,644-food Ketonet JSONs.
+ * Ketonet AI v3.1 — Clinical Knowledge Base, BM25Okapi Retriever, Jaccard Auditor & Audit GIGO
+ * Fixes: dairy name-based guard (blocks untagged Mascarpone/Pesto), egg->mayo & nut exclusion
+ * expansion, salumi penalty for fresh meat queries, and strict macro-aware Audit GIGO matching.
  */
 
 export const DEFAULT_PED_PROFILE = {
@@ -32,7 +33,7 @@ export const HIGH_CARB_SWAPS = {
 
 export const HARD_CLINICAL_BAN = [
   "LIQUORE", "LIQUORI", "ALCOL", "VINO ", "VINO,", "BIRRA", "BRANDY", "GRAPPA", "WHISKY",
-  "VODKA", "RHUM", "CHAMPAGNE", "COGNAC", "APERITIV", "SPUMANTE", "AMARI ", "MARSALA",
+  "VODKA", "RHUM", "RUM ", "CHAMPAGNE", "COGNAC", "APERITIV", "SPUMANTE", "AMARI ", "MARSALA",
   "ARANCIATA", "COLA", "SCIROPPO", "ZUCCHERO", "MIELE", "CANDIT"
 ];
 
@@ -45,6 +46,14 @@ export const NICHE_PENALTY = [
 
 const NICHE_EXPLICIT_KWS = ["CORATELLA", "FEGATO", "TRIPPA", "SCATOLA", "PICCIONE", "CAVALLO", "LOMPO", "CAVIALE"];
 export const RAW_ONLY_KWS = ["AVOCADO", "LATTUGA", "MAIONESE", "BRESAOLA", "CETRIOLI", "RUCOLA", "VALERIANA", "RADICCHIO"];
+
+const DAIRY_NAME_KWS = [
+  "BURRO", "PANNA", "MASCARPONE", "LATTE", "FORMAGG", "PARMIGIANO", "GRANA",
+  "MOZZARELLA", "RICOTTA", "YOGURT", "PHILADELPHIA", "PECORINO", "FETA",
+  "GORGONZOLA", "SCAMORZA", "PROVOLONE", "STRACCHINO", "ASIAGO", "FONTINA",
+  "EMMENTAL", "CACIOTTA", "PESTO", "ROBIOLA", "CERTOSA", "SOTTILETTE"
+];
+const DAIRY_SAFE_EXEMPT = ["SENZA LATTOSIO", "DELATTOSAT", "CHIARIFICATO", "GHEE", "COCCO", "MANDORL", "SOIA", "CACAO", "ARACHID"];
 
 export function tokenize(str) {
   return (String(str || "").toLowerCase().match(/[a-zàèéìòù0-9]+/g) || []);
@@ -111,6 +120,25 @@ class BM25Okapi {
     }
     return scores;
   }
+}
+
+function expandExclusions(esclusi) {
+  const expanded = new Set();
+  for (const raw of (esclusi || [])) {
+    const e = String(raw || "").toUpperCase().trim();
+    if (e.length < 3) continue;
+    expanded.add(e);
+    if (e.includes("UOV")) {
+      ["UOV", "TUORL", "ALBUM", "MAIONESE", "FRITTAT"].forEach(x => expanded.add(x));
+    }
+    if (e.includes("FRUTTA SECCA") || e.includes("NOCI")) {
+      ["MANDORL", "NOCI", "NOCCIOL", "PISTACCH", "ARACHID", "ANACARD", "PINOL", "MACADAMIA"].forEach(x => expanded.add(x));
+    }
+    if (e.includes("PESCE")) {
+      ["SALMON", "TONN", "MERLUZZ", "ORATA", "BRANZIN", "SOGLIOL", "SGOMBR", "GAMBER", "ACCIUG", "ALICI", "BACCAL", "PESCE"].forEach(x => expanded.add(x));
+    }
+  }
+  return Array.from(expanded);
 }
 
 export class ClinicalKnowledgeBase {
@@ -243,7 +271,6 @@ export class ClinicalKnowledgeBase {
   }
 
   async loadDefaultFromRepo() {
-    // Kept as optional fallback only if plaintext files exist locally
     const fRes = await fetch("./data/master_catalogo_alimenti.json").catch(() => null);
     if (!fRes || !fRes.ok) return false;
     const [rRes, sRes] = await Promise.all([
@@ -257,18 +284,24 @@ export class ClinicalKnowledgeBase {
     return true;
   }
 
-  _ok(f, senzaLattosio, esclusi, dolce, rawQUp = "") {
+  _ok(f, senzaLattosio, expandedEsclusi, dolce, rawQUp = "") {
     if (f.is_niche && !NICHE_EXPLICIT_KWS.some(w => rawQUp.includes(w))) return false;
     const tags = new Set(f.tags);
     if (f.carboidrati_100g > 22.0 && !tags.has("prodotto_keto_specifico") && !tags.has("frutta_secca_semi")) return false;
-    if (senzaLattosio && tags.has("latticini") && !tags.has("senza_lattosio")) return false;
-    if (esclusi.some(e => e.length >= 3 && f.nome_up.includes(e.toUpperCase()))) return false;
+    if (senzaLattosio) {
+      const isExempt = tags.has("senza_lattosio") || DAIRY_SAFE_EXEMPT.some(ex => f.nome_up.includes(ex));
+      const isDairyByTag = tags.has("latticini");
+      const isDairyByName = DAIRY_NAME_KWS.some(dk => f.nome_up.includes(dk));
+      if ((isDairyByTag || isDairyByName) && !isExempt) return false;
+    }
+    if (expandedEsclusi.some(e => f.nome_up.includes(e))) return false;
     if (dolce && (tags.has("carne") || tags.has("pesce") || tags.has("salumi_insaccati"))) return false;
     return true;
   }
 
   buildPalette(nlu, rawQ = "", maxP = 65) {
     const { senza_lattosio: sl, esclusi: escl, dolce, ingredienti: ings } = nlu;
+    const expandedEscl = expandExclusions(escl);
     const rawQUp = `${rawQ} ${ings.join(" ")}`.toUpperCase();
     const notes = [];
     const pal = new Map();
@@ -284,17 +317,22 @@ export class ClinicalKnowledgeBase {
       }
       const toks = tokenize(tl);
       const scores = this.bm25Foods.getScores(toks);
+      const wantsFreshBeef = ["bovino", "manzo", "vitello", "costata", "brasato", "tagliata", "filetto"].some(k => tl.includes(k));
+      const wantsSalumi = ["mortadella", "salame", "prosciutto", "bresaola", "wurstel", "pancetta", "guanciale"].some(k => rawQUp.includes(k.toUpperCase()));
       const ranked = [];
       for (let i = 0; i < this.foods.length; i++) {
         const f = this.foods[i];
-        if (!this._ok(f, sl, escl, dolce, rawQUp)) continue;
+        if (!this._ok(f, sl, expandedEscl, dolce, rawQUp)) continue;
         const s = scores[i];
         const stem = toks.some(tk => tk.length >= 4 && f.nome_up.toLowerCase().includes(tk.slice(0, -1)));
         if (s <= 0 && !stem) continue;
         let b = (f.canonical_id.startsWith("BDA_") ? 2.5 : 0.0) + Math.min(4.0, Math.pow(f.occ, 0.4) * 0.5);
-        if (tl.includes("gamber") && f.nome_up.includes("LE GAMBERI")) b -= 50.0;
-        if (["bovino", "manzo", "vitello"].some(k => tl.includes(k)) && ["BOVINO", "MANZO", "VITELLO"].some(k => f.nome_up.includes(k))) {
-          b += 6.0;
+        if (tl.includes("gamber") && ["LE GAMBERI", "PANE GAMBERI", "CROSTIN"].some(x => f.nome_up.includes(x))) b -= 50.0;
+        if (wantsFreshBeef) {
+          if (["BOVINO", "MANZO", "VITELLO"].some(k => f.nome_up.includes(k))) b += 6.0;
+          if (!wantsSalumi && (f.tags.includes("salumi_insaccati") || ["MORTADELLA", "SALAME", "WURSTEL", "BOLOGNA", "SNACK"].some(k => f.nome_up.includes(k)))) {
+            b -= 35.0;
+          }
         }
         ranked.push([s + (stem ? 4.0 : 0.0) + b, f]);
       }
@@ -314,7 +352,7 @@ export class ClinicalKnowledgeBase {
       const best = [];
       for (let i = 0; i < this.foods.length; i++) {
         const f = this.foods[i];
-        if (scores[i] > 0 && this._ok(f, sl, escl, dolce, rawQUp)) {
+        if (scores[i] > 0 && this._ok(f, sl, expandedEscl, dolce, rawQUp)) {
           best.push([scores[i] + (f.canonical_id.startsWith("BDA_") ? 2.0 : 0.0), f]);
         }
       }
@@ -360,11 +398,22 @@ export class ClinicalKnowledgeBase {
   auditGigo(ings, macro) {
     let rL = 0, rP = 0, rC = 0, matched = 0;
     const details = [];
-    const beefKw = ["vitello", "manzo", "bovino"];
+    const beefKw = ["vitello", "manzo", "bovino", "costata", "spalla"];
     const poultryKw = ["pollo", "tacchino"];
-    const porkKw = ["suino", "maiale", "salsiccia", "pancetta"];
-    const ambigCuts = new Set(["noce", "fesa", "girello", "taglio", "magro", "magra", "crudo", "cruda", "fresco", "fresca", "di", "del", "della", "o", "e"]);
-    const baseStop = new Set(["crudo", "cruda", "fresco", "fresca", "di", "del", "della"]);
+    const porkKw = ["suino", "maiale", "salsiccia", "pancetta", "guanciale"];
+    const gigoStop = new Set([
+      "crudo", "cruda", "fresco", "fresca", "freschi", "fresche",
+      "intero", "intera", "interi", "intere", "bianco", "bianca", "rosso", "rossa",
+      "verde", "verdi", "nero", "nera", "taglio", "magro", "magra", "marezzato", "marezzata",
+      "denocciolato", "denocciolate", "filetto", "tradizionale", "in", "polvere",
+      "di", "del", "della", "dello", "con", "al", "alla", "o", "e", "tropea",
+      "noce", "fesa", "girello"
+    ]);
+    const singularMap = {
+      uova: "uovo", finocchi: "finocchio", cipolle: "cipolla", carote: "carota",
+      pomodori: "pomodoro", melanzane: "melanzana", peperoni: "peperone",
+      tuorli: "tuorlo", albumi: "albume"
+    };
 
     for (const ing of ings) {
       const g = ing.quantita_g;
@@ -373,27 +422,41 @@ export class ClinicalKnowledgeBase {
       const isPoultry = poultryKw.some(k => cleanNm.includes(k));
       const isPork = porkKw.some(k => cleanNm.includes(k));
       const isMeat = isBeef || isPoultry || isPork;
-      const rawToks = tokenize(cleanNm);
-      const stopSet = isMeat ? ambigCuts : baseStop;
-      const toks = rawToks.filter(t => !stopSet.has(t));
-      const queryToks = toks.length ? toks : rawToks;
+      const isEgg = cleanNm.includes("uov") || cleanNm.includes("tuorl") || cleanNm.includes("album");
+      const isCream = (cleanNm.includes("panna") || cleanNm.includes("crema")) && ing.est_100g.L < 92.0;
+
+      const rawToks = tokenize(cleanNm).map(t => singularMap[t] || t);
+      const filtered = rawToks.filter(t => !gigoStop.has(t) && t.length >= 3);
+      const queryToks = filtered.length ? filtered : rawToks;
       const scores = this.bm25Foods.getScores(queryToks);
 
       let bi = -1, bs = -999.0;
       for (let i = 0; i < this.foods.length; i++) {
         const sc = scores[i];
-        if (sc <= 0.8) continue;
+        if (sc <= 1.0) continue;
         const f = this.foods[i];
         const nu = f.nome_up;
+
+        // Require at least one stem overlap with primary content tokens
+        const hasStem = queryToks.some(tk => tk.length >= 4 && nu.includes(tk.slice(0, -1).toUpperCase()));
+        if (!hasStem && !queryToks.some(tk => nu.includes(tk.toUpperCase()))) continue;
+
+        // Strict macro-sanity guardrails (prevents Cipolla -> Nuvola Zero Snack, Spinaci -> Datteri, etc.)
         if (ing.est_100g.P > 12.0 && f.proteine_100g < 10.0) continue;
         if (ing.est_100g.P > 10.0 && f.proteine_100g < 5.0) continue;
         if (ing.est_100g.L > 70.0 && f.lipidi_100g < 50.0) continue;
-        if (isMeat && ["MOSCATA", "SPEZIE", "NOCI", "MANDORL", "NOCCIOL", "PESCE", "SALMONE", "TONNO"].some(sp => nu.includes(sp))) continue;
-        if (isBeef && ["TACCHINO", "POLLO", "SUINO", "MAIALE"].some(w => nu.includes(w))) continue;
+        if (ing.est_100g.L < 3.0 && ing.est_100g.P < 5.0 && (f.lipidi_100g > 10.0 || f.proteine_100g > 10.0)) continue;
+        if (ing.est_100g.C < 10.0 && f.carboidrati_100g > 25.0) continue;
+
+        // Semantic category guardrails
+        if (isEgg && !["UOV", "TUORL", "ALBUM"].some(w => nu.includes(w))) continue;
+        if (isCream && nu.includes("OLIO") && f.lipidi_100g > 95.0) continue;
+        if (isMeat && ["MOSCATA", "SPEZIE", "NOCI", "MANDORL", "NOCCIOL", "PESCE", "SALMONE", "TONNO", "SNACK"].some(sp => nu.includes(sp))) continue;
+        if (isBeef && ["TACCHINO", "POLLO", "SUINO", "MAIALE", "MORTADELLA"].some(w => nu.includes(w))) continue;
         if (isPoultry && ["BOVINO", "VITELLO", "MANZO", "SUINO", "MAIALE"].some(w => nu.includes(w))) continue;
         if (isPork && ["BOVINO", "VITELLO", "MANZO", "POLLO", "TACCHINO"].some(w => nu.includes(w))) continue;
 
-        let adj = sc + (f.canonical_id.startsWith("BDA_") ? 2.0 : 0.0) - (f.is_niche ? 18.0 : 0.0);
+        let adj = sc + (f.canonical_id.startsWith("BDA_") ? 2.5 : 0.0) - (f.is_niche ? 18.0 : 0.0);
         if (isBeef && ["VITELLO", "BOVINO", "MANZO"].some(w => nu.includes(w))) adj += 4.0;
         if (adj > bs) { bs = adj; bi = i; }
       }

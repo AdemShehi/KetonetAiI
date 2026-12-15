@@ -5,7 +5,7 @@
  * Column 3 (Slot 3 -> fallback Slot 2/1): Open-Domain Free Choice + HiGHS + Audit GIGO vs BDA
  */
 
-import { ADULT_PROFILE, HARD_CLINICAL_BAN, computeDynamicTarget } from "./kb.js";
+import { ADULT_PROFILE, HARD_CLINICAL_BAN, RAW_ONLY_KWS, computeDynamicTarget } from "./kb.js";
 import { SharedSolver, Layer3Verifier } from "./solver.js";
 import { callLLM, pickDefaultModel } from "./llm.js";
 import { detectProviderFromKey, providerDisplayName, resolveSlotForColumn } from "./vault.js";
@@ -57,7 +57,7 @@ const OPEN_CHEF_SCHEMA = {
   required: ["concetto", "note_cliniche", "ingredienti"],
 };
 
-const DAIRY_KWS = ["BURRO", "PANNA", "MASCARPONE", "LATTE", "FORMAGG", "PARMIGIANO", "GRANA", "MOZZARELLA", "RICOTTA", "YOGURT", "PHILADELPHIA"];
+const DAIRY_KWS = ["BURRO", "PANNA", "MASCARPONE", "LATTE", "FORMAGG", "PARMIGIANO", "GRANA", "MOZZARELLA", "RICOTTA", "YOGURT", "PHILADELPHIA", "PECORINO", "FETA", "PESTO"];
 
 export class ThreeWayHub {
   constructor(kb) {
@@ -132,9 +132,9 @@ export class ThreeWayHub {
       const v = this.verifier.verify(txt, ings);
       if (v.ok) return { proc: txt, l3: `PASSED (0 allucinazioni${rev === 1 ? "" : ", corretto"})` };
       conv.push({ role: "assistant", content: txt });
-      conv.push({ role: "user", content: `BOCCIATO LAYER 3: ${v.issues.join("; ")}. Riscrivi senza citarli!` });
+      conv.push({ role: "user", content: `BOCCIATO LAYER 3: ${v.issues.join("; ")}. Riscrivi in 3-4 passaggi usando SOLO gli ingredienti in elenco!` });
     }
-    return { proc: txt, l3: "WARNING" };
+    return { proc: txt || `TITOLO: ${concetto}\n1. Prepara e combina gli ingredienti pesati: ${ingStr}.`, l3: "WARNING" };
   }
 
   async runCol0Baseline(rawQ, adulto, ratio, senzaLattosio, vault) {
@@ -144,7 +144,7 @@ export class ThreeWayHub {
       return {
         engine: "col_baseline", title: "Baseline v5 PRO", subtitle: "Catalogo BDA compatto · Proxy On-Premise",
         model: "Non configurata", status: "SKIPPED",
-        message: "Inserisci almeno una chiave API in Accesso e chiavi.",
+        message: "Inserisci almeno una chiave API in 🔐 Accesso & Chiavi.",
         latency_s: 0, cost_usd: 0,
       };
     }
@@ -243,7 +243,7 @@ export class ThreeWayHub {
       return {
         engine: "col_closed_bda", title: "BDA Clinico (Ver. A)", subtitle: "Catalogo certificato BDA · Jaccard",
         model: "Non configurata", status: "SKIPPED",
-        message: "Inserisci una chiave API in Accesso e chiavi.",
+        message: "Inserisci una chiave API in 🔐 Accesso & Chiavi.",
         latency_s: 0, cost_usd: 0,
       };
     }
@@ -354,7 +354,7 @@ export class ThreeWayHub {
       return {
         engine: "col_open_gigo", title: "Open-Domain (Ver. B)", subtitle: "Ingredienti liberi · Audit GIGO vs BDA",
         model: "Non configurata", status: "SKIPPED",
-        message: "Inserisci una chiave API in Accesso e chiavi.",
+        message: "Inserisci una chiave API in 🔐 Accesso & Chiavi.",
         latency_s: 0, cost_usd: 0,
       };
     }
@@ -377,7 +377,8 @@ export class ThreeWayHub {
         + "REGOLE CRUCIALI:\n"
         + "1) NON calcolare i grammi finali a mente: ci pensa HiGHS! Fornisci ottimi ingredienti + stime accurate dei macro/100g a crudo (tabelle CREA/BDA).\n"
         + "2) Imposta min_g basso (5-10g) e max_g ampio (120-180g) così HiGHS converge al 1° tentativo.\n"
-        + "3) Includi SEMPRE un grasso puro (olio EVO/burro/maionese/panna/mascarpone). MAI vino, alcol, zucchero, pasta/riso/patate comuni.";
+        + "3) Includi SEMPRE un grasso puro (olio EVO/burro/maionese/panna/mascarpone). MAI vino, alcol, zucchero, pasta/riso/patate comuni.
+4) Imposta solo_crudo=true SOLO per cibi da servire crudi (avocado, maionese, lattuga, bresaola, rucola), MAI su carne, pesce o uova da cuocere.";
 
       const conv = [{
         role: "user",
@@ -401,7 +402,7 @@ export class ThreeWayHub {
           const nu = nm.toUpperCase();
           if (!nm) continue;
           if (HARD_CLINICAL_BAN.some(b => nu.includes(b))) { err = `Vietato in GLUT-1: ${nm}`; break; }
-          if (nlu.senza_lattosio && DAIRY_KWS.some(d => nu.includes(d)) && !nu.includes("SENZA LATTOSIO") && !nu.includes("COCCO")) {
+          if (nlu.senza_lattosio && DAIRY_KWS.some(d => nu.includes(d)) && !nu.includes("SENZA LATTOSIO") && !nu.includes("COCCO") && !nu.includes("CHIARIFICATO") && !nu.includes("GHEE") && !nu.includes("CACAO")) {
             err = `Contiene lattosio: ${nm}`; break;
           }
           if (nlu.esclusi.some(e => e.length >= 3 && nu.includes(e.toUpperCase()))) { err = `Escluso dall'utente: ${nm}`; break; }
@@ -415,7 +416,7 @@ export class ThreeWayHub {
             nome: nm, lipidi_100g: L, proteine_100g: P, carboidrati_100g: C, kcal_100g: K,
             ratio: (P + C) > 0 ? Math.round((L / (P + C)) * 100) / 100 : (L > 0 ? 99.0 : 0.0),
             min_g: lb, max_g: ub, ideal_g: Math.max(lb, Math.min(ub, Number(it.ideal_g ?? 40.0))),
-            custom_bounds: true, solo_crudo: Boolean(it.solo_crudo), is_discrete_egg: Boolean(it.is_discrete_egg),
+            custom_bounds: true, solo_crudo: RAW_ONLY_KWS.some(k => nu.includes(k)), is_discrete_egg: Boolean(it.is_discrete_egg),
           });
         }
         if (err || clean.length < 2) {
